@@ -53,17 +53,20 @@ final class VisitStore {
 				// That is under 767 (the limit of old InnoDB), 1,000 (MyISAM) and 3,072 (InnoDB DYNAMIC),
 				// so no column needs a smaller character set. The key is the primary key: a table
 				// without one fails on hosts that set sql_require_primary_key.
+				// The types are the text that DESCRIBE gives on MariaDB and MySQL before 8.0.19,
+				// with the display width of smallint and int, as WordPress core writes bigint(20).
+				// dbDelta compares this text, and runs ALTER TABLE for each column that differs.
 				$sql = "CREATE TABLE {$table} (
 	day date NOT NULL,
 	bot varchar(24) NOT NULL,
 	confirmed tinyint(1) NOT NULL,
 	outcome varchar(12) NOT NULL,
-	status smallint unsigned NOT NULL,
+	status smallint(5) unsigned NOT NULL,
 	blocked_by varchar(100) NOT NULL,
 	path_hash char(32) NOT NULL,
 	path varchar(500) NOT NULL,
-	visits int unsigned NOT NULL,
-	last_at int unsigned NOT NULL,
+	visits int(10) unsigned NOT NULL,
+	last_at int(10) unsigned NOT NULL,
 	PRIMARY KEY  (day,bot,confirmed,outcome,status,blocked_by,path_hash)
 ) {$db->get_charset_collate()};";
 				dbDelta( $sql );
@@ -95,16 +98,20 @@ final class VisitStore {
 	 * required: a visit without a valid one is not stored. A wrong blocked_by or path is stored
 	 * as empty, because the count is still right. Every other key is ignored.
 	 *
+	 * Limit: from ROWS_PER_DAY rows a day on, a page goes to the row with the empty path, also
+	 * a page that already has a row today. We do not run a query to find out. Counts stay right,
+	 * only the page is lost.
+	 *
 	 * @param array $visit The visit.
 	 * @param int   $now   Unix time of the visit.
 	 */
 	public function add( array $visit, int $now ): void {
-		$row = $this->clean( $visit, $now );
-		if ( null === $row ) {
-			return;
-		}
 		$this->guarded(
-			function ( $db ) use ( $row, $now ) {
+			function ( $db ) use ( $visit, $now ) {
+				$row = $this->clean( $visit, $now );
+				if ( null === $row ) {
+					return null;
+				}
 				$table = $this->table( $db );
 				// One count serves the daily limit and the daily delete.
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- a count that must be fresh. The table name is the prefix and a constant.
@@ -328,6 +335,9 @@ final class VisitStore {
 		if ( ! is_string( $name ) ) {
 			return '';
 		}
+		if ( strlen( $name ) > self::NAME_LENGTH * 4 ) {
+			return '';
+		}
 		$chars = $this->characters( $name );
 		return implode( '', $chars ) === $name && count( $chars ) <= self::NAME_LENGTH ? $name : '';
 	}
@@ -338,9 +348,13 @@ final class VisitStore {
 	 *
 	 * @param string $text Text.
 	 * @return string[] One entry for each character.
+	 * @throws \RuntimeException When PCRE fails.
 	 */
 	private function characters( string $text ): array {
-		preg_match_all( self::CHARACTER, $text, $found );
+		if ( false === preg_match_all( self::CHARACTER, $text, $found ) ) {
+			// A failed match must not give a row with a lost path. guarded() catches this.
+			throw new \RuntimeException( 'preg_match_all failed' );
+		}
 		return $found[0];
 	}
 }

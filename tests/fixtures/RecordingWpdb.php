@@ -46,6 +46,23 @@ class RecordingWpdb extends FakeWpdb {
 		return $this->charset_collate;
 	}
 
+	/**
+	 * Same result as FakeWpdb::prepare(), but with no PCRE call: a test can then break PCRE
+	 * and see only the effect on the code under test.
+	 */
+	public function prepare( $query, ...$args ) {
+		if ( 1 === count( $args ) && is_array( $args[0] ) ) {
+			$args = $args[0];
+		}
+		$parts = explode( '%', $query );
+		$sql   = array_shift( $parts );
+		foreach ( $parts as $i => $part ) {
+			$value = $args[ $i ];
+			$sql  .= ( 'd' === $part[0] ? (string) (int) $value : "'" . addslashes( (string) $value ) . "'" ) . substr( $part, 1 );
+		}
+		return $sql;
+	}
+
 	/** The statements that start with this text. */
 	public function starting( string $start ): array {
 		return array_values(

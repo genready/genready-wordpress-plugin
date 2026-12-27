@@ -239,6 +239,31 @@ class VisitStoreTest extends TestCase {
 		$this->assertStringContainsString( "403, '', '', '', 1, ", $this->insert() );
 	}
 
+	public function test_a_very_long_folder_name_becomes_empty_without_a_regex(): void {
+		$this->store->add( $this->visit( array( 'blocked_by' => str_repeat( 'p', 1000000 ) ) ), self::NOW );
+		$this->assertStringContainsString( "403, '', ", $this->insert() );
+	}
+
+	/**
+	 * A separate process, because PHP keeps a compiled pattern with its JIT setting.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_failure_in_the_cleaning_of_the_visit_does_not_escape_add(): void {
+		// Without the JIT, a backtrack limit of 1 makes preg_match_all() fail on any text. The double has no PCRE call in prepare().
+		$jit       = ini_set( 'pcre.jit', '0' );
+		$backtrack = ini_set( 'pcre.backtrack_limit', '1' );
+		try {
+			$this->store->add( $this->visit(), self::NOW );
+		} finally {
+			ini_set( 'pcre.jit', (string) $jit );
+			ini_set( 'pcre.backtrack_limit', (string) $backtrack );
+		}
+		$this->assertSame( array(), $this->db->statements, 'Nothing is stored, not even a row with a lost path.' );
+		$this->assertFalse( $this->db->suppressing );
+	}
+
 	public function test_a_folder_name_with_a_control_character_becomes_empty(): void {
 		$this->store->add( $this->visit( array( 'blocked_by' => "bad\nname" ) ), self::NOW );
 		$this->assertStringContainsString( "403, '', ", $this->insert() );
@@ -315,6 +340,36 @@ class VisitStoreTest extends TestCase {
 		}
 		$this->assertSame( 678, $total );
 		$this->assertLessThan( 767, $total );
+	}
+
+	/**
+	 * What DESCRIBE gives on MariaDB and on MySQL before 8.0.19 for each column. dbDelta
+	 * compares this text with ours and runs ALTER TABLE on every difference.
+	 */
+	public function test_every_column_type_is_the_text_that_describe_gives(): void {
+		$describe = array(
+			'day'        => 'date',
+			'bot'        => 'varchar(24)',
+			'confirmed'  => 'tinyint(1)',
+			'outcome'    => 'varchar(12)',
+			'status'     => 'smallint(5) unsigned',
+			'blocked_by' => 'varchar(100)',
+			'path_hash'  => 'char(32)',
+			'path'       => 'varchar(500)',
+			'visits'     => 'int(10) unsigned',
+			'last_at'    => 'int(10) unsigned',
+		);
+		$sql      = $this->schema();
+		preg_match_all( '/^\t(\w+) (.+?) NOT NULL,$/m', $sql, $found, PREG_SET_ORDER );
+		$ours = array();
+		foreach ( $found as $column ) {
+			$ours[ $column[1] ] = $column[2];
+		}
+		$this->assertSame( $describe, $ours );
+		$this->assertStringNotContainsString( 'DEFAULT', str_replace( 'DEFAULT CHARACTER SET', '', $sql ), 'A default would be compared by dbDelta too.' );
+		foreach ( $describe as $type ) {
+			$this->assertSame( strtolower( $type ), $type, 'Types are in lower case.' );
+		}
 	}
 
 	private function schema(): string {
