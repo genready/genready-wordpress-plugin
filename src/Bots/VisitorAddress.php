@@ -14,9 +14,14 @@ defined( 'ABSPATH' ) || exit;
  * from a proxy of the site: a private or local address, or an address of Cloudflare.
  * Plain PHP only: the recorder runs before WordPress has loaded its functions.
  * The address exists in memory during the check only.
+ *
+ * Limit: when the direct address is private, the proxy in front must write X-Forwarded-For
+ * itself. If it passes on a header that the visitor wrote, the visitor can choose the address
+ * that this class returns. Behind an unknown public proxy the answer is the address of that
+ * proxy, which is on no list of a bot.
  */
 final class VisitorAddress {
-	/** Private, local, shared (carrier grade NAT), link local and multicast IPv4 ranges. */
+	/** Private, local, shared (carrier grade NAT) and link local IPv4 ranges. Multicast and above (224.0.0.0 and up) is checked by the first byte, because IpRanges refuses a prefix shorter than /8. */
 	const PRIVATE_V4 = array(
 		'0.0.0.0/8',
 		'10.0.0.0/8',
@@ -25,7 +30,6 @@ final class VisitorAddress {
 		'169.254.0.0/16',
 		'172.16.0.0/12',
 		'192.168.0.0/16',
-		'224.0.0.0/3',
 	);
 
 	/**
@@ -34,8 +38,7 @@ final class VisitorAddress {
 	 * 1. REMOTE_ADDR is the start.
 	 * 2. A private or local address is a proxy: take the last public address of X-Forwarded-For.
 	 * 3. An address of Cloudflare is a proxy too: take CF-Connecting-IP.
-	 * Any other header is ignored. Behind an unknown public proxy the answer is the address
-	 * of that proxy, which is on no list of a bot: never a false "confirmed".
+	 * Any other header is ignored. See the limit in the comment of the class.
 	 *
 	 * @param array $server     The values of $_SERVER.
 	 * @param array $cloudflare The published ranges of Cloudflare.
@@ -74,7 +77,7 @@ final class VisitorAddress {
 	private static function is_private( string $ip ): bool {
 		$bytes = IpRanges::binary( $ip );
 		if ( 4 === strlen( $bytes ) ) {
-			return IpRanges::contains( self::PRIVATE_V4, $ip );
+			return ord( $bytes[0] ) >= 224 || IpRanges::contains( self::PRIVATE_V4, $ip ); // 224.0.0.0/3: multicast, reserved, broadcast.
 		}
 		if ( 16 !== strlen( $bytes ) ) {
 			return false;

@@ -156,7 +156,9 @@ class Lists {
 	 * @param mixed $data   Decoded JSON.
 	 * @param bool  $filter False for the shipped file: it is tested before a release, and
 	 *                      contains() skips a bad prefix anyway, so the check of every prefix
-	 *                      (most of the time of a first question) is left out.
+	 *                      (most of the time of a first question) is left out. A date after
+	 *                      tomorrow (UTC) is refused only when this is true: the shipped file
+	 *                      must not depend on the clock of the server.
 	 * @return array|null date, lists and cloudflare, or null: no format 1, no date,
 	 *                    or a list or the Cloudflare ranges missing or without a valid prefix.
 	 */
@@ -164,6 +166,9 @@ class Lists {
 		if ( ! is_array( $data ) || 1 !== ( $data['format'] ?? null ) || ! is_string( $data['date'] ?? null )
 			|| 1 !== preg_match( '/^\d{4}-\d{2}-\d{2}$/D', $data['date'] ) || ! is_array( $data['lists'] ?? null ) ) {
 			return null;
+		}
+		if ( $filter && strcmp( $data['date'], gmdate( 'Y-m-d', time() + 86400 ) ) > 0 ) {
+			return null; // A date after tomorrow (UTC) would win over every later release.
 		}
 		$lists = array();
 		foreach ( array_unique( array_filter( array_column( Catalog::BOTS, 'list' ) ) ) as $id ) {

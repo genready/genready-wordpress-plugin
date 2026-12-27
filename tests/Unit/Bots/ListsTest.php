@@ -157,6 +157,32 @@ class ListsTest extends TestCase {
 		}
 	}
 
+	public function test_a_stored_copy_with_a_date_in_the_future_is_ignored(): void {
+		$stored                         = $this->file_data( '2099-01-01' );
+		$stored['lists']['gptbot']      = array( '203.0.113.0/24' );
+		$this->options[ Lists::OPTION ] = $stored;
+		$lists                          = new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) );
+		$this->assertFalse( $lists->confirms( 'GPTBot', '203.0.113.9' ) );
+		$this->assertTrue( $lists->confirms( 'GPTBot', '198.51.100.1' ) );
+	}
+
+	public function test_a_stored_copy_of_tomorrow_is_accepted_and_of_the_day_after_is_not(): void {
+		$stored                    = $this->file_data( gmdate( 'Y-m-d', time() + 86400 ) );
+		$stored['lists']['gptbot'] = array( '203.0.113.0/24' );
+		$this->options[ Lists::OPTION ] = $stored;
+		$this->assertTrue( ( new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) ) )->confirms( 'GPTBot', '203.0.113.9' ) );
+
+		$stored['date']                 = gmdate( 'Y-m-d', time() + 2 * 86400 );
+		$this->options[ Lists::OPTION ] = $stored;
+		$this->assertFalse( ( new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) ) )->confirms( 'GPTBot', '203.0.113.9' ) );
+	}
+
+	public function test_refresh_refuses_a_date_in_the_future(): void {
+		$this->assertFalse( $this->download( $this->response( $this->file_data( '2099-01-01' ) ) ) );
+		$this->assertSame( array(), $this->updates );
+		$this->assertArrayNotHasKey( Lists::OPTION, $this->options );
+	}
+
 	public function test_a_missing_or_broken_file_confirms_nothing_and_warns_never(): void {
 		$missing = new Lists( $this->dir . '/nope.json' );
 		$this->assertFalse( $missing->confirms( 'GPTBot', '198.51.100.1' ) );

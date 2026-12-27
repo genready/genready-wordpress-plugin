@@ -13,6 +13,9 @@ defined( 'ABSPATH' ) || exit;
  * The same limits as splitPrefix() in ipLists.ts of GenReady: a prefix is not
  * wider than /8 (IPv4) or /16 (IPv6), and IPv4 written as IPv6 is no prefix.
  * One wrong entry such as 0.0.0.0/0 would confirm every visitor who names a bot.
+ * One difference, on purpose: PHP also refuses an IPv6 prefix that starts with 0000 (all of
+ * ::/16, for example ::1/128), while the TypeScript code accepts a few of them. No bot list
+ * holds such a prefix, and the strict rule keeps IPv4 written as IPv6 out for good.
  * Plain PHP only: the recorder runs before WordPress has loaded its functions.
  * The address of a visitor lives in memory during the check only.
  */
