@@ -59,6 +59,14 @@ function did_action( $hook ) {
 
 function get_option( $name, $default = false ) {
 	$GLOBALS['result']['options'][] = $name;
+	if ( 'genready_bot_lists' === $name && $GLOBALS['scenario']['stored_lists'] ) {
+		// The database driver, $wpdb and the object cache each hold the text.
+		$GLOBALS['copies'] = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$GLOBALS['copies'][] = file_get_contents( $GLOBALS['scenario']['stored_lists'] );
+		}
+		return unserialize( $GLOBALS['copies'][0] );
+	}
 	return $GLOBALS['scenario']['options'][ $name ] ?? $default;
 }
 
@@ -66,11 +74,42 @@ function wp_normalize_path( $path ) {
 	return str_replace( '\\', '/', $path );
 }
 
+/** Copied from WordPress, for the units that a test uses. */
+function wp_convert_hr_to_bytes( $value ) {
+	return (int) $value * ( false === stripos( $value, 'm' ) ? 1 : 1048576 );
+}
+
 function shutdown_action_hook() {
 	do_action( 'shutdown' );
 }
 
-if ( 'missing' !== $scenario['db'] ) {
+if ( 'lost' === $scenario['db'] ) {
+	// As the real $wpdb after the server went away: a query prints an error page and ends PHP.
+	$wpdb = new class() {
+		public $prefix = 'wp_';
+
+		public function check_connection( $allow_bail = true ) {
+			return $allow_bail ? $this->query() : false;
+		}
+
+		public function suppress_errors() {
+			return false;
+		}
+
+		public function prepare( $sql ) {
+			return $sql;
+		}
+
+		public function get_var() {
+			return $this->query();
+		}
+
+		public function query() {
+			echo 'Error reconnecting to the database';
+			exit;
+		}
+	};
+} elseif ( 'missing' !== $scenario['db'] ) {
 	require_once $scenario['fixtures'] . '/RecordingWpdb.php';
 	$wpdb = 'broken' === $scenario['db']
 		? new class() {
@@ -118,3 +157,4 @@ do_action( 'plugins_loaded' );
 // From here on $_SERVER is not what the visitor sent: WordPress adds slashes, plugins write in it.
 $_SERVER = array_merge( $_SERVER, $scenario['server_after'] );
 do_action( 'init' );
+do_action( 'wp_loaded' );

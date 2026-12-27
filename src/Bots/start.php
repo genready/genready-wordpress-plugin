@@ -24,23 +24,43 @@ if ( ! defined( 'GENREADY_BOTS_STARTED' ) ) {
 
 	// A function keeps our variables out of the global scope. Its result is not used.
 	( static function (): void {
-		// The autoloader of the plugin does not exist yet in early mode. A missing file (an update
-		// replaces the folder now) would be a fatal error in require_once, so look first.
+		// Runs our code so that no PHP warning reaches the page or a log, and no exception leaves it.
+		$quietly = static function ( callable $work ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- only for our own code, restored below.
+			set_error_handler(
+				static function (): bool {
+					return true;
+				}
+			);
+			try {
+				return $work();
+			} catch ( \Throwable $e ) {
+				return null; // A lost count is better than a broken page.
+			} finally {
+				restore_error_handler();
+			}
+		};
+
+		// The autoloader of the plugin does not exist yet in early mode. An update can remove a file at
+		// any moment: include_once gives a warning then, and require_once would end the request.
 		$load = static function ( string $name ): bool {
-			$file = __DIR__ . '/' . $name . '.php';
-			if ( ! class_exists( __NAMESPACE__ . '\\' . $name, false ) && is_readable( $file ) ) {
-				require_once $file;
+			if ( ! class_exists( __NAMESPACE__ . '\\' . $name, false ) ) {
+				include_once __DIR__ . '/' . $name . '.php';
 			}
 			return class_exists( __NAMESPACE__ . '\\' . $name, false );
 		};
 
-		try {
-			$server = $_SERVER;
-			$agent  = $server['HTTP_USER_AGENT'] ?? null;
-			if ( 'GET' !== ( $server['REQUEST_METHOD'] ?? null ) || ! is_string( $agent ) || ! $load( 'Catalog' ) || '' === Catalog::match_bot( $agent ) ) {
-				return;
+		$server = $_SERVER;
+		$agent  = $server['HTTP_USER_AGENT'] ?? null;
+		if ( 'GET' !== ( $server['REQUEST_METHOD'] ?? null ) || ! is_string( $agent ) ) {
+			return;
+		}
+		$is_bot = $quietly(
+			static function () use ( $load, $agent ): bool {
+				return $load( 'Catalog' ) && '' !== Catalog::match_bot( $agent );
 			}
-		} catch ( \Throwable $e ) {
+		);
+		if ( ! $is_bot ) {
 			return;
 		}
 
@@ -57,41 +77,35 @@ if ( ! defined( 'GENREADY_BOTS_STARTED' ) ) {
 		 * The function must not print, flush, or change a header: the page can still be in a buffer.
 		 * It must not call fastcgi_finish_request(), because other plugins can still have work to do.
 		 */
-		register_shutdown_function(
-			static function () use ( $server, $load ): void {
-				$status = http_response_code();
-				if ( ! is_int( $status ) || empty( $GLOBALS['wpdb'] ) ) {
+		$record = static function () use ( $server, $load ): void {
+			$status = http_response_code();
+			if ( ! is_int( $status ) || empty( $GLOBALS['wpdb'] ) || ! function_exists( 'wp_convert_hr_to_bytes' ) ) {
+				return;
+			}
+			// Nobody can catch "Allowed memory size exhausted": it would break the page and stop the shutdown
+			// functions of other plugins. The biggest list that Lists can store (a download of
+			// 1,000,000 bytes) needs 27 MB on PHP 8.5, and arrays are bigger before PHP 8.2.
+			$needed = 40 * 1048576;
+			$limit  = wp_convert_hr_to_bytes( (string) ini_get( 'memory_limit' ) ); // -1 is no limit.
+			if ( $limit > 0 && $limit - memory_get_usage() < $needed ) {
+				return;
+			}
+			foreach ( array( 'IpRanges', 'VisitorAddress', 'Lists', 'VisitStore', 'Culprit', 'Recorder' ) as $name ) {
+				if ( ! $load( $name ) ) {
 					return;
 				}
-				// A PHP warning must not reach the page or a log.
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- only for our own code, restored below.
-				set_error_handler(
-					static function (): bool {
-						return true;
-					}
-				);
-				try {
-					foreach ( array( 'IpRanges', 'VisitorAddress', 'Lists', 'VisitStore', 'Culprit', 'Recorder' ) as $name ) {
-						if ( ! $load( $name ) ) {
-							return;
-						}
-					}
-					$early = array();
-					foreach ( get_included_files() as $file ) {
-						if ( 'wp-settings.php' === basename( $file ) ) {
-							break;
-						}
-						$early[] = $file;
-					}
-					$recorder = new Recorder( new Lists(), new VisitStore(), new Culprit( WP_PLUGIN_DIR, WPMU_PLUGIN_DIR ) );
-					$recorder->record( $server, $status, headers_list(), $early, time() );
-				} catch ( \Throwable $e ) {
-					return; // A lost count is better than a broken page.
-				} finally {
-					restore_error_handler();
-				}
 			}
-		);
+			$early = array();
+			foreach ( get_included_files() as $file ) {
+				if ( 'wp-settings.php' === basename( $file ) ) {
+					break;
+				}
+				$early[] = $file;
+			}
+			$recorder = new Recorder( new Lists(), new VisitStore(), new Culprit( WP_PLUGIN_DIR, WPMU_PLUGIN_DIR ) );
+			$recorder->record( $server, $status, headers_list(), $early, time() );
+		};
+		register_shutdown_function( $quietly, $record );
 	} )();
 }
 

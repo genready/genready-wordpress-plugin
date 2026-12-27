@@ -23,8 +23,23 @@ class RecorderTest extends TestCase {
 
 	const HTML = array( 'X-Powered-By: PHP', 'Content-Type: text/html; charset=UTF-8' );
 
-	/** Files that ran before wp-settings.php when Jetpack refuses early. */
-	const JETPACK_EARLY = array( '/srv/site/wp-content/jetpack-waf/bootstrap.php', '/srv/site/wp-config.php' );
+	/** Files that ran before wp-settings.php when Jetpack refuses early, as on the test site: no wp-load.php. */
+	const JETPACK_EARLY = array(
+		'/srv/site/wp-content/jetpack-waf/bootstrap.php',
+		'/srv/site/wp-content/plugins/jetpack/vendor/composer/autoload_classmap.php',
+		'/srv/site/wp-content/plugins/jetpack/jetpack_vendor/automattic/jetpack-waf/src/class-waf-runtime.php',
+		'/srv/site/wp-content/jetpack-waf/rules/rules.php',
+		'/srv/site/wp-content/jetpack-waf/rules/block-ip.php',
+		'/srv/site/wp-content/plugins/jetpack/jetpack_vendor/automattic/jetpack-waf/src/class-waf-blocklog-manager.php',
+		'/srv/site/wp-config.php',
+	);
+
+	/** Hooks that ran when WordPress has loaded, but did not read the request. */
+	const LOADED = array(
+		'plugins_loaded' => 1,
+		'init'           => 1,
+		'wp_loaded'      => 1,
+	);
 
 	/** Globals of WordPress that a test sets. */
 	const GLOBALS_OF_WP = array( 'wpdb', 'wp_filter', 'wp_current_filter', '_wp_plugin_file', 'mu_plugin', 'network_plugin', 'plugin' );
@@ -136,6 +151,52 @@ class RecorderTest extends TestCase {
 		$this->assertStringNotContainsString( '66.249.66', json_encode( array( $visit, $this->db->statements ) ) );
 	}
 
+	/** @dataProvider addresses_of_a_page */
+	public function test_the_path_holds_no_query_and_no_host( string $uri, string $path ): void {
+		$this->assertSame( $path, $this->record( 403, array( 'REQUEST_URI' => $uri ) )['path'] );
+	}
+
+	public function addresses_of_a_page(): array {
+		return array(
+			'encoded question mark'          => array( '/page%3Fip=1.2.3.4&token=abc', '/page' ),
+			'encoded question mark, small'   => array( '/page%3fip=1.2.3.4?x=1', '/page' ),
+			'encoded hash'                   => array( '/page%23token', '/page' ),
+			'other codes stay'               => array( '/caf%C3%A9', '/caf%C3%A9' ),
+			'full address'                   => array( 'http://example.com/a?b=1', '/a' ),
+			'full address, port, upper case' => array( 'HTTPS://example.com:8443/a', '/a' ),
+			'full address without a path'    => array( 'http://example.com', '/' ),
+			'full address, only a query'     => array( 'http://example.com?a=1', '/' ),
+			'an address in the path'         => array( '/go/http://example.com/a', '/go/http://example.com/a' ),
+		);
+	}
+
+	public function test_the_login_of_a_full_address_is_not_counted(): void {
+		$this->assertNull( $this->record( 403, array( 'REQUEST_URI' => 'http://example.com/wp-login.php' ) ) );
+		$this->assertNull( $this->record( 200, array( 'REQUEST_URI' => 'http://example.com/robots.txt' ) ) );
+	}
+
+	/** @dataProvider connections */
+	public function test_the_database_connection_is_checked_once( bool $alive ): void {
+		$this->db        = new class() extends RecordingWpdb {
+			public $alive;
+			public $checks = array();
+			public function check_connection( $allow_bail = true ) {
+				$this->checks[] = $allow_bail;
+				return $this->alive;
+			}
+		};
+		$this->db->alive = $alive;
+		$GLOBALS['wpdb'] = $this->db;
+		$this->assertSame( $alive, null !== $this->record( 403 ) );
+		$this->assertNull( $this->record( 301 ), 'No check for a request that does not count.' );
+		$this->assertSame( array( false ), $this->db->checks );
+		$this->assertCount( (int) $alive, $this->db->starting( 'INSERT' ) );
+	}
+
+	public function connections(): array {
+		return array( 'alive' => array( true ), 'lost' => array( false ) );
+	}
+
 	public function test_a_read_page_has_no_culprit(): void {
 		$this->loading( 'alpha' );
 		$visit = $this->record( 200, array( 'HTTP_USER_AGENT' => self::GPTBOT ) );
@@ -244,7 +305,7 @@ class RecorderTest extends TestCase {
 	/** @dataProvider active_jetpacks */
 	public function test_an_early_jetpack_refusal_gets_its_name( array $active, string $name ): void {
 		$this->active = $active;
-		$this->ran    = array( 'plugins_loaded' => 1 );
+		$this->ran    = self::LOADED;
 		$this->assertSame( $name, $this->record( 403, array(), self::HTML, self::JETPACK_EARLY )['blocked_by'] );
 	}
 
@@ -260,6 +321,7 @@ class RecorderTest extends TestCase {
 	/** @dataProvider no_early_jetpack */
 	public function test_each_condition_of_early_jetpack_is_needed( int $status, string $path, array $early, array $stack ): void {
 		$this->active                 = array( 'jetpack/jetpack.php' );
+		$this->ran                    = self::LOADED;
 		$GLOBALS['wp_current_filter'] = $stack;
 		$this->assertSame( '', $this->record( $status, array( 'REQUEST_URI' => $path ), self::HTML, $early )['blocked_by'] );
 	}
@@ -270,8 +332,15 @@ class RecorderTest extends TestCase {
 			'a PHP file'           => array( 403, '/tool.php?x=1', self::JETPACK_EARLY, array() ),
 			'no early file'        => array( 403, '/', array( '/srv/site/wp-config.php' ), array() ),
 			'another early file'   => array( 403, '/', array( '/srv/site/jetpack_vendor/bootstrap.php' ), array() ),
+			'a normal visit'       => array( 403, '/', array_merge( self::JETPACK_EARLY, array( '/srv/site/index.php', '/srv/site/wp-blog-header.php', '/srv/site/wp-load.php' ) ), array() ),
 			'a hook runs'          => array( 403, '/', self::JETPACK_EARLY, array( 'init' ) ),
 		);
+	}
+
+	public function test_a_refusal_before_wordpress_has_loaded_is_not_from_early_jetpack(): void {
+		$this->active = array( 'jetpack/jetpack.php' );
+		$this->ran    = array( 'plugins_loaded' => 1 );
+		$this->assertSame( '', $this->record( 403, array(), self::HTML, self::JETPACK_EARLY )['blocked_by'] );
 	}
 
 	public function test_a_plugin_that_loads_beside_early_jetpack_keeps_its_name(): void {
@@ -282,7 +351,7 @@ class RecorderTest extends TestCase {
 
 	public function test_a_theme_refusal_beside_early_jetpack_gets_no_name(): void {
 		$this->active = array( 'jetpack/jetpack.php' );
-		$this->ran    = array( 'parse_request' => 1 );
+		$this->ran    = self::LOADED + array( 'parse_request' => 1 );
 		$this->assertSame( '', $this->record( 403, array(), self::HTML, self::JETPACK_EARLY )['blocked_by'] );
 	}
 

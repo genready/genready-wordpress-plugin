@@ -28,7 +28,7 @@ $_SERVER = array_merge( $_SERVER, $scenario['server'] );
 if ( $scenario['early_jetpack'] ) {
 	require __DIR__ . '/wp-content/jetpack-waf/bootstrap.php';
 }
-require __DIR__ . '/wp-settings.php';
+require __DIR__ . '/wp-load.php';
 do_action( 'parse_request' );
 
 if ( null !== $scenario['status'] ) {
@@ -38,3 +38,11 @@ if ( $scenario['buffer'] ) {
 	ob_start();
 }
 echo 'PAGE';
+if ( $scenario['free_memory'] ) {
+	// The page keeps memory until only this much is free: pieces of almost 2 MB (the unit of PHP), then small ones.
+	$page_data = array();
+	$limit     = wp_convert_hr_to_bytes( ini_get( 'memory_limit' ) );
+	while ( $limit - memory_get_usage() > $scenario['free_memory'] ) {
+		$page_data[] = str_repeat( 'x', $limit - memory_get_usage() - $scenario['free_memory'] > 4194304 ? 2090000 : 4000 );
+	}
+}

@@ -1,6 +1,7 @@
 <?php
 namespace GenReady\Tests\Unit\Bots;
 
+use GenReady\Bots\Catalog;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -11,7 +12,7 @@ class StartTest extends TestCase {
 	/** @var string The site, outside our plugin: our own files are no owner of a refusal. */
 	private static $site;
 
-	const FILES = array( 'index.php', 'wp-settings.php', 'wp-includes/revision.php', 'wp-content/jetpack-waf/bootstrap.php', 'wp-content/plugins/refuser/on-load.php', 'wp-content/plugins/refuser/on-init.php' );
+	const FILES = array( 'index.php', 'wp-load.php', 'wp-config.php', 'wp-settings.php', 'wp-includes/revision.php', 'wp-content/jetpack-waf/bootstrap.php', 'wp-content/plugins/refuser/on-load.php', 'wp-content/plugins/refuser/on-init.php' );
 
 	const BOT = array(
 		'REQUEST_METHOD'  => 'GET',
@@ -56,14 +57,17 @@ class StartTest extends TestCase {
 			'buffer'       => false,
 			'early_jetpack' => false,
 			'fatal'        => false,
+			'free_memory'  => 0,
+			'stored_lists' => '',
 			'src'          => dirname( __DIR__, 3 ) . '/src/Bots',
 			'fixtures'     => dirname( __DIR__, 2 ) . '/fixtures',
 		);
 		$out      = self::$site . '/result.json';
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions -- the shutdown function needs its own process.
-		exec( implode( ' ', array_map( 'escapeshellarg', array( PHP_BINARY, self::$site . '/index.php', json_encode( $scenario ), $out ) ) ) . ' 2>&1', $lines );
+		exec( implode( ' ', array_map( 'escapeshellarg', array( PHP_BINARY, '-d', 'memory_limit=128M', self::$site . '/index.php', json_encode( $scenario ), $out ) ) ) . ' 2>&1', $lines, $code );
 		$page = implode( "\n", $lines );
 		$this->assertFileExists( $out, 'The last shutdown function did not run. Output: ' . $page );
+		$this->assertSame( ! empty( $changes['fatal'] ) ? 255 : 0, $code, $page );
 		$result = json_decode( file_get_contents( $out ), true );
 		unlink( $out );
 		return array( 'page' => $page ) + $result;
@@ -209,6 +213,81 @@ class StartTest extends TestCase {
 			array_map( 'unlink', glob( "$src/*" ) );
 			rmdir( $src );
 		}
+	}
+
+	/** @dataProvider files_that_disappear */
+	public function test_a_file_that_cannot_be_read_after_the_check_is_no_error( string $gone ): void {
+		// A folder with the name of the file: is_readable() says yes, and reading it fails.
+		$src = self::$site . '/src';
+		mkdir( "$src/$gone", 0777, true );
+		foreach ( glob( dirname( __DIR__, 3 ) . '/src/Bots/*.php' ) as $file ) {
+			if ( basename( $file ) !== $gone ) {
+				copy( $file, $src . '/' . basename( $file ) );
+			}
+		}
+		try {
+			$result = $this->visit( array( 'src' => $src, 'buffer' => true ) );
+			$this->assertSame( array( 'PAGE', array() ), array( $result['page'], $result['statements'] ) );
+		} finally {
+			rmdir( "$src/$gone" );
+			array_map( 'unlink', glob( "$src/*" ) );
+			rmdir( $src );
+		}
+	}
+
+	public function files_that_disappear(): array {
+		return array( array( 'Catalog.php' ), array( 'Lists.php' ), array( 'Recorder.php' ) );
+	}
+
+	/** @dataProvider lost_connections */
+	public function test_a_lost_database_connection_stops_before_the_first_query( array $changes, string $page ): void {
+		$result = $this->visit( $changes + array( 'db' => 'lost' ) );
+		$this->assertSame( array( $page, array() ), array( $result['page'], $result['options'] ) );
+	}
+
+	public function lost_connections(): array {
+		return array(
+			'page'          => array( array( 'buffer' => true ), 'PAGE' ),
+			'early Jetpack' => array( array( 'early_jetpack' => true ), 'NO' ),
+		);
+	}
+
+	/** @dataProvider free_memory */
+	public function test_the_recorder_stops_when_memory_is_short( int $megabytes, bool $counted ): void {
+		$file = self::$site . '/lists.txt';
+		file_put_contents( $file, serialize( self::biggest_lists() ) );
+		try {
+			foreach ( array( true, false ) as $buffer ) {
+				$result = $this->visit( array( 'buffer' => $buffer, 'free_memory' => $megabytes * 1048576, 'stored_lists' => $file ) );
+				$this->assertSame( 'PAGE', $result['page'] );
+				$this->assertCount( (int) $counted, $this->inserts( $result ) );
+			}
+		} finally {
+			unlink( $file );
+		}
+	}
+
+	public function free_memory(): array {
+		return array(
+			'1 MB'  => array( 1, false ),
+			'8 MB'  => array( 8, false ),
+			'39 MB' => array( 39, false ),
+			'41 MB' => array( 41, true ),
+		);
+	}
+
+	/** The stored copy that needs the most memory: a download of 1,000,000 bytes with the shortest different prefixes. */
+	private static function biggest_lists(): array {
+		$lists = array_fill_keys( array_unique( array_filter( array_column( Catalog::BOTS, 'list' ) ) ), array( '66.249.64.0/19' ) );
+		$bytes = strlen( json_encode( $lists ) );
+		for ( $a = 1; $bytes < 999000; $a++ ) {
+			for ( $i = 0; $i < 1000 && $bytes < 999000; $i++ ) {
+				$prefix               = sprintf( '%d.%d.%d.%d', $a % 100, $a / 100, $i / 100, $i % 100 );
+				$lists['anthropic'][] = $prefix;
+				$bytes               += strlen( $prefix ) + 3;
+			}
+		}
+		return array( 'format' => 1, 'date' => gmdate( 'Y-m-d', time() + 86400 ), 'lists' => $lists, 'cloudflare' => array( '104.16.0.0/13' ) );
 	}
 
 	/** @dataProvider no_page_constants */

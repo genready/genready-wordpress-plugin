@@ -89,13 +89,15 @@ final class Recorder {
 		if ( '' === $bot ) {
 			return null;
 		}
-		$path = substr( $uri, 0, strcspn( $uri, '?#' ) );
-		parse_str( (string) substr( $uri, strlen( $path ) + 1 ), $query );
+		// A request can name the full address (http://example.com/a). The page is the part after the host.
+		$parts = explode( '?', (string) preg_replace( '~^[a-z][a-z0-9+.-]*://[^/?#]*~i', '', $uri ), 2 );
+		parse_str( $parts[1] ?? '', $query );
+		$path = self::without_query( $parts[0] );
 		if ( ! self::is_page( $path, $query ) ) {
 			return null;
 		}
 		$outcome = Catalog::outcome( $status, Catalog::kind( self::content_type( $headers ) ), $path );
-		if ( '' === $outcome ) {
+		if ( '' === $outcome || ! self::has_database() ) {
 			return null;
 		}
 
@@ -114,6 +116,27 @@ final class Recorder {
 		);
 		$this->store->add( $visit, $now );
 		return $visit;
+	}
+
+	/**
+	 * The path without an encoded query or fragment (%3F, %23). A broken link can hold one, with
+	 * values that must not be stored.
+	 *
+	 * @param string $path Path of the request.
+	 */
+	private static function without_query( string $path ): string {
+		$path = (string) preg_replace( '~(?:#|%3F|%23).*~is', '', $path );
+		return '' === $path ? '/' : $path;
+	}
+
+	/**
+	 * Whether the database still answers. When the connection is lost, each query of $wpdb prints
+	 * an error page and ends PHP, also in get_option(). So this must come before the first one.
+	 * Only this method with false does not do that. A replacement of $wpdb can lack it.
+	 */
+	private static function has_database(): bool {
+		$db = $GLOBALS['wpdb'] ?? null;
+		return is_object( $db ) && ( ! method_exists( $db, 'check_connection' ) || $db->check_connection( false ) );
 	}
 
 	/**
@@ -209,20 +232,20 @@ final class Recorder {
 
 	/**
 	 * Whether the early firewall of Jetpack can be the one that refused. To write its log, it loads
-	 * wp-config.php and with it WordPress, but WordPress never reads the request (parse_request).
-	 * On a normal visit WordPress does that before it loads the template of the theme. A PHP file
-	 * that somebody calls directly does not do it either.
-	 *
-	 * Limit: functions.php of the theme loads before parse_request. When it refuses outside a hook,
-	 * on a site with this early file, Jetpack gets the blame.
+	 * wp-config.php and with it WordPress, and refuses after that. So WordPress has loaded
+	 * (wp_loaded), but never read the request (parse_request). A normal visit goes through
+	 * wp-load.php. This keeps out a theme that refuses. A PHP file that somebody calls
+	 * directly does not read the request either.
 	 *
 	 * @param string   $path  Path of the request.
 	 * @param string[] $early Files that ran before WordPress.
 	 */
 	private static function is_early_jetpack( string $path, array $early ): bool {
-		return ! did_action( 'parse_request' )
+		return did_action( 'wp_loaded' )
+			&& ! did_action( 'parse_request' )
 			&& '.php' !== strtolower( substr( $path, -4 ) )
-			&& array() !== preg_grep( self::JETPACK_FILE, $early );
+			&& array() !== preg_grep( self::JETPACK_FILE, $early )
+			&& ! in_array( 'wp-load.php', array_map( 'basename', $early ), true );
 	}
 
 	/**
