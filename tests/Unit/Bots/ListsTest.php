@@ -1,0 +1,280 @@
+<?php
+namespace GenReady\Tests\Unit\Bots;
+
+use Brain\Monkey;
+use Brain\Monkey\Functions;
+use GenReady\Bots\Catalog;
+use GenReady\Bots\Lists;
+use PHPUnit\Framework\TestCase;
+
+class ListsTest extends TestCase {
+	/** @var array */
+	private $options = array();
+	/** @var array */
+	private $updates = array();
+	/** @var int Calls of get_option(). */
+	private $reads = 0;
+	/** @var string */
+	private $dir;
+
+	protected function setUp(): void {
+		parent::setUp();
+		Monkey\setUp();
+		$this->options = array();
+		$this->updates = array();
+		$this->reads   = 0;
+		$this->dir     = sys_get_temp_dir() . '/genready-lists-' . uniqid( '', true );
+		mkdir( $this->dir );
+		$options = &$this->options;
+		$updates = &$this->updates;
+		$reads   = &$this->reads;
+		Functions\when( 'get_option' )->alias(
+			function ( $key, $default = false ) use ( &$options, &$reads ) {
+				++$reads;
+				return $options[ $key ] ?? $default;
+			}
+		);
+		Functions\when( 'update_option' )->alias(
+			function ( $key, $value, $autoload = null ) use ( &$options, &$updates ) {
+				$options[ $key ] = $value;
+				$updates[]       = array( $key, $value, $autoload );
+				return true;
+			}
+		);
+		Functions\when( 'is_wp_error' )->alias(
+			function ( $value ) {
+				return $value instanceof \WP_Error;
+			}
+		);
+		Functions\when( 'wp_remote_retrieve_response_code' )->alias(
+			function ( $response ) {
+				return $response['response']['code'];
+			}
+		);
+		Functions\when( 'wp_remote_retrieve_body' )->alias(
+			function ( $response ) {
+				return $response['body'];
+			}
+		);
+	}
+
+	protected function tearDown(): void {
+		foreach ( (array) glob( $this->dir . '/*' ) as $file ) {
+			unlink( $file );
+		}
+		rmdir( $this->dir );
+		Monkey\tearDown();
+		parent::tearDown();
+	}
+
+	/** A list file where each list id has one range of its own. */
+	private function file_data( string $date = '2026-12-01', array $override = array() ): array {
+		$lists = array();
+		$index = 0;
+		foreach ( array_unique( array_filter( array_column( Catalog::BOTS, 'list' ) ) ) as $id ) {
+			$lists[ $id ] = array( '198.51.100.' . ( ++$index * 8 ) . '/29' );
+		}
+		$lists['gptbot'] = array( '198.51.100.0/29' );
+		return array_merge(
+			array(
+				'format'     => 1,
+				'date'       => $date,
+				'bots'       => array(),
+				'lists'      => $lists,
+				'cloudflare' => array( '173.245.48.0/20' ),
+			),
+			$override
+		);
+	}
+
+	private function shipped( array $data ): string {
+		$path = $this->dir . '/bot-lists.json';
+		file_put_contents( $path, json_encode( $data ) );
+		return $path;
+	}
+
+	private function response( $body, int $code = 200 ): array {
+		return array(
+			'response' => array( 'code' => $code ),
+			'body'     => is_string( $body ) ? $body : json_encode( $body ),
+		);
+	}
+
+	private function download( $response ): bool {
+		Functions\when( 'wp_remote_get' )->justReturn( $response );
+		return ( new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) ) )->refresh();
+	}
+
+	public function test_it_reads_nothing_until_it_is_asked(): void {
+		new Lists( $this->dir . '/nope.json' );
+		$this->assertSame( 0, $this->reads );
+	}
+
+	public function test_the_shipped_file_answers_when_no_copy_is_stored(): void {
+		$lists = new Lists( $this->shipped( $this->file_data() ) );
+		$this->assertTrue( $lists->confirms( 'GPTBot', '198.51.100.1' ) );
+		$this->assertFalse( $lists->confirms( 'GPTBot', '203.0.113.1' ) );
+		$this->assertSame( array( '173.245.48.0/20' ), $lists->cloudflare() );
+	}
+
+	public function test_the_real_shipped_file_confirms_a_googlebot_address(): void {
+		$lists = new Lists();
+		$this->assertTrue( $lists->confirms( 'Googlebot', '66.249.66.1' ) );
+		$this->assertSame( 'googlebot', $lists->list_of( '66.249.66.1' ) );
+		$this->assertFalse( $lists->confirms( 'GPTBot', '66.249.66.1' ) );
+		$this->assertNotSame( array(), $lists->cloudflare() );
+	}
+
+	public function test_it_reads_the_option_once_for_each_instance(): void {
+		$lists = new Lists( $this->shipped( $this->file_data() ) );
+		$lists->confirms( 'GPTBot', '198.51.100.1' );
+		$lists->confirms( 'GPTBot', '198.51.100.2' );
+		$lists->list_of( '198.51.100.2' );
+		$lists->cloudflare();
+		$this->assertSame( 1, $this->reads );
+	}
+
+	public function test_the_newer_copy_answers(): void {
+		$stored = $this->file_data( '2026-12-20', array( 'cloudflare' => array( '103.21.244.0/22' ) ) );
+		$stored['lists']['gptbot'] = array( '203.0.113.0/24' );
+		$this->options[ Lists::OPTION ] = $stored;
+
+		$lists = new Lists( $this->shipped( $this->file_data( '2026-12-01' ) ) );
+		$this->assertTrue( $lists->confirms( 'GPTBot', '203.0.113.9' ) );
+		$this->assertFalse( $lists->confirms( 'GPTBot', '198.51.100.1' ) );
+		$this->assertSame( array( '103.21.244.0/22' ), $lists->cloudflare() );
+
+		$lists = new Lists( $this->shipped( $this->file_data( '2026-12-27' ) ) );
+		$this->assertTrue( $lists->confirms( 'GPTBot', '198.51.100.1' ) );
+		$this->assertFalse( $lists->confirms( 'GPTBot', '203.0.113.9' ) );
+	}
+
+	public function test_a_broken_stored_copy_is_ignored(): void {
+		foreach ( array( 'text', 5, array(), $this->file_data( '2026-12-30', array( 'format' => 2 ) ), $this->file_data( 'tomorrow' ) ) as $broken ) {
+			$this->options[ Lists::OPTION ] = $broken;
+			$lists                          = new Lists( $this->shipped( $this->file_data() ) );
+			$this->assertTrue( $lists->confirms( 'GPTBot', '198.51.100.1' ) );
+		}
+	}
+
+	public function test_a_missing_or_broken_file_confirms_nothing_and_warns_never(): void {
+		$missing = new Lists( $this->dir . '/nope.json' );
+		$this->assertFalse( $missing->confirms( 'GPTBot', '198.51.100.1' ) );
+		$this->assertSame( '', $missing->list_of( '198.51.100.1' ) );
+		$this->assertSame( array(), $missing->cloudflare() );
+
+		$path = $this->dir . '/bot-lists.json';
+		foreach ( array( 'not json', '', '[]', '"x"', '{"format":1}', json_encode( $this->file_data( '2026-12-01', array( 'lists' => 'x' ) ) ) ) as $text ) {
+			file_put_contents( $path, $text );
+			$broken = new Lists( $path );
+			$this->assertFalse( $broken->confirms( 'GPTBot', '198.51.100.1' ), $text );
+			$this->assertSame( array(), $broken->cloudflare(), $text );
+		}
+		$this->assertFalse( ( new Lists( $this->dir ) )->confirms( 'GPTBot', '198.51.100.1' ), 'A folder.' );
+	}
+
+	public function test_a_file_over_one_megabyte_is_not_read(): void {
+		$data                 = $this->file_data();
+		$data['padding']      = str_repeat( 'x', 1000001 );
+		$lists                = new Lists( $this->shipped( $data ) );
+		$this->assertFalse( $lists->confirms( 'GPTBot', '198.51.100.1' ) );
+	}
+
+	public function test_confirms_is_false_for_a_bot_without_a_list_and_for_an_unknown_bot(): void {
+		$lists = new Lists( $this->shipped( $this->file_data() ) );
+		$this->assertFalse( $lists->confirms( 'Bytespider', '198.51.100.1' ) );
+		$this->assertFalse( $lists->confirms( 'meta-externalagent', '198.51.100.1' ) );
+		$this->assertFalse( $lists->confirms( 'NotABot', '198.51.100.1' ) );
+		$this->assertFalse( $lists->confirms( '', '' ) );
+		$this->assertFalse( $lists->confirms( 'GPTBot', 'abc' ) );
+	}
+
+	public function test_one_list_confirms_every_bot_of_its_operator(): void {
+		$lists = new Lists( $this->shipped( $this->file_data() ) );
+		$ip    = $this->file_data()['lists']['anthropic'][0];
+		$ip    = str_replace( '/29', '', $ip );
+		foreach ( Catalog::bots_of_list( 'anthropic' ) as $bot ) {
+			$this->assertTrue( $lists->confirms( $bot, $ip ), $bot );
+		}
+		$this->assertSame( 'anthropic', $lists->list_of( $ip ) );
+		$this->assertSame( '', $lists->list_of( '203.0.113.1' ) );
+		$this->assertSame( '', $lists->list_of( 'abc' ) );
+	}
+
+	public function test_a_list_with_a_bad_prefix_keeps_only_the_good_ones(): void {
+		$data                  = $this->file_data();
+		$data['lists']['gptbot'] = array( '0.0.0.0/0', 'x', 5, '198.51.100.0/29' );
+		$lists                 = new Lists( $this->shipped( $data ) );
+		$this->assertTrue( $lists->confirms( 'GPTBot', '198.51.100.1' ) );
+		$this->assertFalse( $lists->confirms( 'GPTBot', '203.0.113.1' ), 'The prefix /0 does not count.' );
+	}
+
+	public function test_refresh_asks_the_server_and_stores_the_copy(): void {
+		Functions\expect( 'wp_remote_get' )->once()->with(
+			GENREADY_API_BASE . '/api/bot-lists.json',
+			array(
+				'user-agent'          => 'GenReady-WordPress/' . GENREADY_VERSION,
+				'limit_response_size' => 1000001,
+				'timeout'             => 10,
+			)
+		)->andReturn( $this->response( $this->file_data( '2026-12-26', array( 'lists' => array_merge( $this->file_data()['lists'], array( 'gptbot' => array( '203.0.113.0/24', '0.0.0.0/0', 'x' ), 'other' => array( '1.1.1.0/24' ) ) ) ) ) ) );
+
+		$lists = new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) );
+		$this->assertTrue( $lists->refresh() );
+
+		$this->assertCount( 1, $this->updates );
+		$this->assertSame( Lists::OPTION, $this->updates[0][0] );
+		$this->assertFalse( $this->updates[0][2], 'No autoload.' );
+		$stored = $this->updates[0][1];
+		$this->assertSame( '2026-12-26', $stored['date'] );
+		$this->assertSame( array( '203.0.113.0/24' ), $stored['lists']['gptbot'], 'Only valid prefixes.' );
+		$this->assertArrayNotHasKey( 'other', $stored['lists'], 'Only lists of known bots.' );
+		$this->assertArrayNotHasKey( 'bots', $stored );
+
+		$this->assertTrue( $lists->confirms( 'GPTBot', '203.0.113.5' ), 'The new copy answers at once.' );
+		$this->assertTrue( ( new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) ) )->confirms( 'GPTBot', '203.0.113.5' ) );
+	}
+
+	/**
+	 * @dataProvider bad_answers
+	 */
+	public function test_refresh_keeps_the_old_lists_for_a_bad_answer( callable $answer ): void {
+		$this->assertFalse( $this->download( $answer( $this ) ) );
+		$this->assertSame( array(), $this->updates );
+		$this->assertArrayNotHasKey( Lists::OPTION, $this->options );
+	}
+
+	public function bad_answers(): array {
+		$good = function ( array $override = array() ) {
+			return function ( self $test ) use ( $override ) {
+				return $test->response( $test->file_data( '2026-12-26', $override ) );
+			};
+		};
+		$lists = function ( callable $change ) {
+			return function ( self $test ) use ( $change ) {
+				$data = $test->file_data( '2026-12-26' );
+				return $test->response( $change( $data ) );
+			};
+		};
+		return array(
+			'WP_Error'          => array( function () { return new \WP_Error( 'http_request_failed', 'x' ); } ),
+			'status 500'        => array( function ( self $test ) { return $test->response( $test->file_data( '2026-12-26' ), 500 ); } ),
+			'status 404'        => array( function ( self $test ) { return $test->response( $test->file_data( '2026-12-26' ), 404 ); } ),
+			'too big'           => array( function ( self $test ) { return $test->response( str_repeat( 'x', 1000001 ) ); } ),
+			'big json'          => array( function ( self $test ) { return $test->response( json_encode( array_merge( $test->file_data( '2026-12-26' ), array( 'p' => str_repeat( 'x', 1000001 ) ) ) ) ); } ),
+			'no json'           => array( function ( self $test ) { return $test->response( 'not json' ); } ),
+			'json string'       => array( function ( self $test ) { return $test->response( '"x"' ); } ),
+			'format 2'          => array( $good( array( 'format' => 2 ) ) ),
+			'format as text'    => array( $good( array( 'format' => '1' ) ) ),
+			'no date'           => array( $good( array( 'date' => 5 ) ) ),
+			'bad date'          => array( $good( array( 'date' => 'soon' ) ) ),
+			'missing list'      => array( $lists( function ( $d ) { unset( $d['lists']['gptbot'] ); return $d; } ) ),
+			'list not an array' => array( $lists( function ( $d ) { $d['lists']['gptbot'] = 'x'; return $d; } ) ),
+			'no valid prefix'   => array( $lists( function ( $d ) { $d['lists']['gptbot'] = array( '0.0.0.0/0', '::/0', 'x' ); return $d; } ) ),
+			'empty list'        => array( $lists( function ( $d ) { $d['lists']['gptbot'] = array(); return $d; } ) ),
+			'no lists'          => array( $good( array( 'lists' => null ) ) ),
+			'no cloudflare'     => array( $lists( function ( $d ) { unset( $d['cloudflare'] ); return $d; } ) ),
+			'bad cloudflare'    => array( $good( array( 'cloudflare' => array( '0.0.0.0/0' ) ) ) ),
+		);
+	}
+}
