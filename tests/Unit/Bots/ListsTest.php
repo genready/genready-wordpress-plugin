@@ -199,11 +199,20 @@ class ListsTest extends TestCase {
 		$this->assertFalse( ( new Lists( $this->dir ) )->confirms( 'GPTBot', '198.51.100.1' ), 'A folder.' );
 	}
 
-	public function test_a_file_over_one_megabyte_is_not_read(): void {
-		$data                 = $this->file_data();
-		$data['padding']      = str_repeat( 'x', 1000001 );
-		$lists                = new Lists( $this->shipped( $data ) );
-		$this->assertFalse( $lists->confirms( 'GPTBot', '198.51.100.1' ) );
+	public function test_a_file_over_the_limit_is_not_read(): void {
+		$data            = $this->file_data();
+		$data['padding'] = '';
+		$path            = $this->shipped( $data );
+		$data['padding'] = str_repeat( 'x', 200000 - filesize( $path ) );
+		$path            = $this->shipped( $data );
+		$this->assertSame( 200000, strlen( file_get_contents( $path ) ) );
+		$this->assertNotSame( array(), ( new Lists( $path ) )->cloudflare(), 'The limit itself is good.' );
+		$data['padding'] .= 'x';
+		$this->assertSame( array(), ( new Lists( $this->shipped( $data ) ) )->cloudflare() );
+	}
+
+	public function test_the_shipped_file_has_room_to_grow(): void {
+		$this->assertLessThan( Lists::MAX_BYTES / 2, filesize( dirname( __DIR__, 3 ) . '/data/bot-lists.json' ), 'Near the limit the plugin would refuse its own lists. Raise it, and measure the memory in start.php again.' );
 	}
 
 	public function test_confirms_is_false_for_a_bot_without_a_list_and_for_an_unknown_bot(): void {
@@ -240,7 +249,7 @@ class ListsTest extends TestCase {
 			GENREADY_API_BASE . '/api/bot-lists.json',
 			array(
 				'user-agent'          => 'GenReady-WordPress/' . GENREADY_VERSION,
-				'limit_response_size' => 1000001,
+				'limit_response_size' => 200001,
 				'timeout'             => 10,
 			)
 		)->andReturn( $this->response( $this->file_data( '2026-12-26', array( 'lists' => array_merge( $this->file_data()['lists'], array( 'gptbot' => array( '203.0.113.0/24', '0.0.0.0/0', 'x' ), 'other' => array( '1.1.1.0/24' ) ) ) ) ) ) );
@@ -286,8 +295,8 @@ class ListsTest extends TestCase {
 			'WP_Error'          => array( function () { return new \WP_Error( 'http_request_failed', 'x' ); } ),
 			'status 500'        => array( function ( self $test ) { return $test->response( $test->file_data( '2026-12-26' ), 500 ); } ),
 			'status 404'        => array( function ( self $test ) { return $test->response( $test->file_data( '2026-12-26' ), 404 ); } ),
-			'too big'           => array( function ( self $test ) { return $test->response( str_repeat( 'x', 1000001 ) ); } ),
-			'big json'          => array( function ( self $test ) { return $test->response( json_encode( array_merge( $test->file_data( '2026-12-26' ), array( 'p' => str_repeat( 'x', 1000001 ) ) ) ) ); } ),
+			'too big'           => array( function ( self $test ) { return $test->response( str_repeat( 'x', 200001 ) ); } ),
+			'big json'          => array( function ( self $test ) { return $test->response( json_encode( array_merge( $test->file_data( '2026-12-26' ), array( 'p' => str_repeat( 'x', 200001 ) ) ) ) ); } ),
 			'no json'           => array( function ( self $test ) { return $test->response( 'not json' ); } ),
 			'json string'       => array( function ( self $test ) { return $test->response( '"x"' ); } ),
 			'format 2'          => array( $good( array( 'format' => 2 ) ) ),

@@ -2,6 +2,7 @@
 namespace GenReady\Tests\Unit\Bots;
 
 use GenReady\Bots\Catalog;
+use GenReady\Bots\Lists;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -57,6 +58,7 @@ class StartTest extends TestCase {
 			'buffer'       => false,
 			'early_jetpack' => false,
 			'fatal'        => false,
+			'memory_limit' => '128M',
 			'free_memory'  => 0,
 			'stored_lists' => '',
 			'src'          => dirname( __DIR__, 3 ) . '/src/Bots',
@@ -64,7 +66,7 @@ class StartTest extends TestCase {
 		);
 		$out      = self::$site . '/result.json';
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions -- the shutdown function needs its own process.
-		exec( implode( ' ', array_map( 'escapeshellarg', array( PHP_BINARY, '-d', 'memory_limit=128M', self::$site . '/index.php', json_encode( $scenario ), $out ) ) ) . ' 2>&1', $lines, $code );
+		exec( implode( ' ', array_map( 'escapeshellarg', array( PHP_BINARY, '-d', 'memory_limit=' . $scenario['memory_limit'], self::$site . '/index.php', json_encode( $scenario ), $out ) ) ) . ' 2>&1', $lines, $code );
 		$page = implode( "\n", $lines );
 		$this->assertFileExists( $out, 'The last shutdown function did not run. Output: ' . $page );
 		$this->assertSame( ! empty( $changes['fatal'] ) ? 255 : 0, $code, $page );
@@ -253,41 +255,62 @@ class StartTest extends TestCase {
 	}
 
 	/** @dataProvider free_memory */
-	public function test_the_recorder_stops_when_memory_is_short( int $megabytes, bool $counted ): void {
-		$file = self::$site . '/lists.txt';
-		file_put_contents( $file, serialize( self::biggest_lists() ) );
+	public function test_the_recorder_stops_when_memory_is_short( string $limit, int $free, bool $counted ): void {
+		// A copy of the plugin where the shipped file and the stored copy are both as big as they may be.
+		$plugin = self::$site . '/plugin';
+		mkdir( $plugin . '/src/Bots', 0777, true );
+		mkdir( $plugin . '/data' );
+		foreach ( glob( dirname( __DIR__, 3 ) . '/src/Bots/*.php' ) as $file ) {
+			copy( $file, $plugin . '/src/Bots/' . basename( $file ) );
+		}
+		file_put_contents( $plugin . '/data/bot-lists.json', json_encode( self::biggest_lists( '2026-12-27' ) ) );
+		file_put_contents( $plugin . '/data/stored.txt', serialize( self::biggest_lists( gmdate( 'Y-m-d', time() + 86400 ) ) ) );
 		try {
 			foreach ( array( true, false ) as $buffer ) {
-				$result = $this->visit( array( 'buffer' => $buffer, 'free_memory' => $megabytes * 1048576, 'stored_lists' => $file ) );
+				$result = $this->visit(
+					array(
+						'src'          => $plugin . '/src/Bots',
+						'buffer'       => $buffer,
+						'memory_limit' => $limit,
+						'free_memory'  => $free * 1048576,
+						'stored_lists' => $plugin . '/data/stored.txt',
+					)
+				);
 				$this->assertSame( 'PAGE', $result['page'] );
 				$this->assertCount( (int) $counted, $this->inserts( $result ) );
 			}
 		} finally {
-			unlink( $file );
+			array_map( 'unlink', array_merge( glob( $plugin . '/data/*' ), glob( $plugin . '/src/Bots/*' ) ) );
+			array_map( 'rmdir', array( $plugin . '/data', $plugin . '/src/Bots', $plugin . '/src', $plugin ) );
 		}
 	}
 
 	public function free_memory(): array {
 		return array(
-			'1 MB'  => array( 1, false ),
-			'8 MB'  => array( 8, false ),
-			'39 MB' => array( 39, false ),
-			'41 MB' => array( 41, true ),
+			'1 MB free'                       => array( '128M', 1, false ),
+			'4 MB free'                       => array( '128M', 4, false ),
+			'just too little'                 => array( '128M', 11, false ),
+			'just enough'                     => array( '128M', 13, true ),
+			'small site, 20 MB of 40 MB used' => array( '40M', 20, true ),
+			'small site, memory is short'     => array( '40M', 2, false ),
 		);
 	}
 
-	/** The stored copy that needs the most memory: a download of 1,000,000 bytes with the shortest different prefixes. */
-	private static function biggest_lists(): array {
-		$lists = array_fill_keys( array_unique( array_filter( array_column( Catalog::BOTS, 'list' ) ) ), array( '66.249.64.0/19' ) );
-		$bytes = strlen( json_encode( $lists ) );
-		for ( $a = 1; $bytes < 999000; $a++ ) {
-			for ( $i = 0; $i < 1000 && $bytes < 999000; $i++ ) {
-				$prefix               = sprintf( '%d.%d.%d.%d', $a % 100, $a / 100, $i / 100, $i % 100 );
-				$lists['anthropic'][] = $prefix;
-				$bytes               += strlen( $prefix ) + 3;
-			}
+	/** A list file of the biggest size, with the shortest different prefixes: it needs the most memory. */
+	private static function biggest_lists( string $date ): array {
+		$data  = array(
+			'format'     => 1,
+			'date'       => $date,
+			'lists'      => array_fill_keys( array_unique( array_filter( array_column( Catalog::BOTS, 'list' ) ) ), array( '66.249.64.0/19' ) ),
+			'cloudflare' => array( '104.16.0.0/13' ),
+		);
+		$bytes = strlen( json_encode( $data ) );
+		for ( $i = 1000; $bytes < Lists::MAX_BYTES - 20; $i++ ) {
+			$prefix                       = sprintf( '%d.%d.%d.%d', 1 + $i / 100000, $i / 1000 % 100, $i / 10 % 100, $i % 10 );
+			$data['lists']['anthropic'][] = $prefix;
+			$bytes                       += strlen( $prefix ) + 3;
 		}
-		return array( 'format' => 1, 'date' => gmdate( 'Y-m-d', time() + 86400 ), 'lists' => $lists, 'cloudflare' => array( '104.16.0.0/13' ) );
+		return $data;
 	}
 
 	/** @dataProvider no_page_constants */

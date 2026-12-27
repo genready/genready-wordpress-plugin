@@ -83,9 +83,10 @@ if ( ! defined( 'GENREADY_BOTS_STARTED' ) ) {
 				return;
 			}
 			// Nobody can catch "Allowed memory size exhausted": it would break the page and stop the shutdown
-			// functions of other plugins. The biggest list that Lists can store (a download of
-			// 1,000,000 bytes) needs 27 MB on PHP 8.5, and arrays are bigger before PHP 8.2.
-			$needed = 40 * 1048576;
+			// functions of other plugins. Two list files of the biggest size (Lists::MAX_BYTES), the
+			// shipped and the stored one, need 8 MB on PHP 8.5. PHP before 8.2 needs up to 3 MB more for
+			// its bigger arrays (calculated), and 1 MB is a reserve. Measure again when MAX_BYTES changes.
+			$needed = 12 * 1048576;
 			$limit  = wp_convert_hr_to_bytes( (string) ini_get( 'memory_limit' ) ); // -1 is no limit.
 			if ( $limit > 0 && $limit - memory_get_usage() < $needed ) {
 				return;

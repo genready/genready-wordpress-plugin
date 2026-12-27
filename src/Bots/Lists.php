@@ -21,7 +21,7 @@ class Lists {
 	const OPTION = 'genready_bot_lists';
 
 	/** Biggest list file in bytes, the shipped one and a download. */
-	const MAX_BYTES = 1000000;
+	const MAX_BYTES = 200000;
 
 	/**
 	 * Path of the shipped file.
