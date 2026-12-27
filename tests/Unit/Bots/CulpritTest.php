@@ -28,7 +28,7 @@ class CulpritTest extends TestCase {
 		array_unshift( self::$core, ABSPATH . 'wp-includes/culprit-core.php' );
 
 		require_once ABSPATH . 'wp-includes/culprit-core.php';
-		foreach ( array( '/plugins/alpha/main.php', '/plugins/beta/main.php', '/plugins/hello.php', '/mu-plugins/aios-firewall-loader.php', '/mu-plugins/host-tools.php', '/themes/shop/functions.php', '/advanced-cache.php' ) as $file ) {
+		foreach ( array( '/plugins/alpha/main.php', '/plugins/beta/main.php', '/plugins/hello.php', '/mu-plugins/aios-firewall-loader.php', '/mu-plugins/host-tools.php', '/mu-plugins/000-solid-security-loader.php', '/themes/shop/functions.php', '/advanced-cache.php' ) as $file ) {
 			require_once self::$content . $file;
 		}
 	}
@@ -144,6 +144,7 @@ class CulpritTest extends TestCase {
 			'theme'                 => array( 'culprit_theme_check' ),
 			'file in wp-content'    => array( 'culprit_dropin_check' ),
 			'unknown must-use file' => array( 'culprit_unknown_mu_check' ),
+			'must-use file of a plugin that is not installed' => array( 'culprit_solid_check' ),
 			'eval'                  => array( 'culprit_alpha_eval' ),
 		);
 	}
@@ -154,6 +155,23 @@ class CulpritTest extends TestCase {
 
 	public function test_a_known_must_use_file_gives_its_plugin(): void {
 		$this->assertSame( 'all-in-one-wp-security-and-firewall', $this->on_init( array( 'culprit_aios_check' ) ) );
+	}
+
+	public function test_a_known_must_use_file_gives_its_plugin_only_when_that_folder_exists(): void {
+		$loader = self::$content . '/mu-plugins/000-solid-security-loader.php';
+		$folder = self::$content . '/plugins/better-wp-security';
+		$this->assertSame( '', $this->loading( $loader ) );
+		$this->assertSame( '', $this->on_init( array( 'culprit_solid_check' ) ) );
+
+		// A file with that name is no plugin folder.
+		touch( $folder );
+		$this->assertSame( '', $this->loading( $loader ) );
+		unlink( $folder );
+
+		mkdir( $folder );
+		$this->assertSame( 'better-wp-security', $this->loading( $loader ) );
+		$this->assertSame( 'better-wp-security', $this->on_init( array( 'culprit_solid_check' ) ) );
+		rmdir( $folder );
 	}
 
 	public function test_code_of_one_plugin_in_an_object_of_another_gives_no_name(): void {

@@ -16,12 +16,16 @@ defined( 'ABSPATH' ) || exit;
  * It uses wp_normalize_path(), which wp-settings.php loads (functions.php) before the
  * must-use plugins. It never calls a callback and never starts an autoloader.
  *
- * Limit: WordPress does not say which callback of a priority ran. A callback that removes
- * itself from its hook and then ends the request is no longer in the list, so another plugin
- * on that hook can look like the only owner.
+ * Limits: WordPress does not say which callback ran. These cases can still give a wrong name:
+ * - A plugin sets the status and continues, and another one ends the request.
+ * - A callback removes itself from its hook and then ends the request. The others at its
+ *   priority get the blame, or those at the next priority when it was alone.
+ * - A hook stays on the stack after an exception that somebody caught.
+ * - A shortcode refuses: the plugin on the hook around it gets the blame.
+ * - Jetpack and Jetpack Protect are both active: they share code, which loads from one of them.
  */
 final class Culprit {
-	/** Must-use files of known plugins. */
+	/** Must-use files of known plugins. The name counts only when that plugin folder exists. */
 	const MU_FILES = array(
 		'aios-firewall-loader.php'      => 'all-in-one-wp-security-and-firewall',
 		'0-malcare-mu-plugin.php'       => 'malcare-security',
@@ -250,10 +254,22 @@ final class Culprit {
 				$this->entries[] = array( self::real_path( $this->plugins_dir . '/' . $name ), $name );
 			}
 			foreach ( self::names_in( $this->mu_dir ) as $name ) {
-				$this->entries[] = array( self::real_path( $this->mu_dir . '/' . $name ), self::MU_FILES[ $name ] ?? self::UNNAMED );
+				$this->entries[] = array( self::real_path( $this->mu_dir . '/' . $name ), $this->plugin_of_mu_file( $name ) );
 			}
 		}
 		return $this->entries;
+	}
+
+	/**
+	 * The plugin of a must-use file. A paid edition can use the same file with another plugin
+	 * folder, so the name counts only when the folder exists.
+	 *
+	 * @param string $name File name.
+	 * @return string Plugin folder, or UNNAMED.
+	 */
+	private function plugin_of_mu_file( string $name ): string {
+		$plugin = self::MU_FILES[ $name ] ?? self::UNNAMED;
+		return self::UNNAMED !== $plugin && is_dir( $this->plugins_dir . '/' . $plugin ) ? $plugin : self::UNNAMED;
 	}
 
 	/**
