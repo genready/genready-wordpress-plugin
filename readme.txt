@@ -84,12 +84,13 @@ The lists below show what the plugin sends, and when.
 * **"Connect to GenReady", and every request after you connect**: your site address, and for a scan the address of the page. The plugin version and the WordPress version go in the User-Agent header.
 * **The Connect click, with "Send my admin email to fill in the sign-in form" ticked**: your admin email address. The plugin sends it only in this case. GenReady uses it to fill in the sign-in form.
 * **"Use an API key"**: the API key you paste, when you use it instead of Connect.
+* **"How AI sees this page"**: when the GenReady page shows a screenshot, your browser loads the image from GenReady, so GenReady receives your IP address.
 
 = Fix previews and checks =
 
 * **Preview the robots.txt fix**: the text of your current robots.txt.
 * **Preview the llms.txt fix**: the text of your current llms.txt, your site title and tagline, and the titles, addresses and types of your public pages and posts.
-* **Preview the JSON-LD fix for a post or page**: the title, the author display name, the dates and the type of that post or page, and the ID of your GenReady report. For the home page, the plugin sends your site title.
+* **Preview the JSON-LD fix for a post or page**: the title, the author display name and the dates of that post or page, and the ID of your GenReady report. For the home page, the plugin sends your site title.
 * **"Check the live file"**: the path and a hash of a file you applied. GenReady then fetches that public file from your site.
 
 = The "AI bots" check =
