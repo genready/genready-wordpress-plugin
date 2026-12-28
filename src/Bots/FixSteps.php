@@ -37,7 +37,6 @@ final class FixSteps {
 
 	/** All-In-One Security: rule of the 6G firewall in its log => setting behind "Show advanced options". */
 	const AIOS_6G_RULES = array(
-		'Block user-agents'      => 'Block user-agents',
 		'Block request strings'  => 'Block request strings',
 		'Block query strings'    => 'Block query strings',
 		'Block referrer strings' => 'Block referrers',
@@ -200,7 +199,7 @@ final class FixSteps {
 		if ( isset( self::AIOS_6G_RULES[ $rule ] ) ) {
 			/* translators: %s: name of a setting. */
 			$steps = self::aios_php_rules( sprintf( __( 'Click "nG firewall rules", then "Show advanced options", and turn off only "%s".', 'genready' ), self::AIOS_6G_RULES[ $rule ] ) );
-			return 'Block user-agents' === $rule ? $steps : array_merge( self::right_or_wrong( $rule ), $steps );
+			return array_merge( self::right_or_wrong( $rule ), $steps );
 		}
 		if ( 'Block request methods' === $rule ) {
 			return array(
@@ -240,20 +239,27 @@ final class FixSteps {
 	 * publish a link to the site such as "/?u=https:x". The real Googlebot follows it, and the rule refuses this one
 	 * address correctly. Without these steps the owner turns the rule off for everybody. The log of the plugin has
 	 * the time, the IP address and the rule, but not the address that was opened, and we keep no text after the "?".
-	 * Only the server knows it. When nobody can tell, the rule stays on.
+	 * Only the server knows it. When nobody can tell, the rule stays on. "Block request strings" reads only the
+	 * path, and we keep the path of most bots.
 	 *
 	 * @param string $rule Name of the rule in its log.
 	 * @return string[]
 	 */
 	private static function right_or_wrong( string $rule ): array {
+		if ( 'Block referrer strings' === $rule ) {
+			$first = __( 'First find out if the rule is right. It looks at the page that a visit comes from, not at the bot. If the address of that page has strange text in it, the rule is right.', 'genready' );
+			$ask   = __( 'Give your host the time, the time zone of your site and the IP address. Ask from which page the visit came.', 'genready' );
+		} elseif ( 'Block request strings' === $rule ) {
+			$first = __( 'First find out if the rule is right. It looks at the address that was opened, not at the bot. It reads the part after your domain, and never the text after a "?". Signs such as , : ; or [ in that part are enough for it. Anyone can publish a link to your site with such signs in it. When a bot follows that link, the rule is right to refuse it.', 'genready' );
+			$ask   = __( 'If you see "Refused pages" below these steps, the address is in that list. If not, give your host the time, the time zone of your site and the IP address. Ask which address was opened.', 'genready' );
+		} else {
+			$first = __( 'First find out if the rule is right. It looks at the address that was opened, not at the bot. Anyone can publish a link to your site with strange text in it, for example after a "?". When a bot follows that link, the rule is right to refuse it.', 'genready' );
+			$ask   = __( 'Give your host the time, the time zone of your site and the IP address. Ask for the full address that was opened, with the text after the "?".', 'genready' );
+		}
 		return array(
-			'Block referrer strings' === $rule
-				? __( 'First find out if the rule is right. It looks at the page that a visit comes from, not at the bot. If the address of that page has strange text in it, the rule is right.', 'genready' )
-				: __( 'First find out if the rule is right. It looks at the address that was opened, not at the bot. Anyone can publish a link to your site with strange text in it, for example after a "?". When a bot follows that link, the rule is right to refuse it.', 'genready' ),
+			$first,
 			__( 'Open AIOS, Dashboard, and click the tab Audit logs. Find the entry with this rule at the time of the last refusal. It shows the time and the IP address of the visitor, but not the page.', 'genready' ),
-			'Block referrer strings' === $rule
-				? __( 'Give your host the time, the time zone of your site and the IP address. Ask from which page the visit came.', 'genready' )
-				: __( 'Give your host the time, the time zone of your site and the IP address. Ask for the full address that was opened, with the text after the "?".', 'genready' ),
+			$ask,
 			__( 'If the answer has strange text in it, leave the rule on and stop here. If you cannot find out, leave the rule on too.', 'genready' ),
 			__( 'Go on only if a normal page of your site was refused.', 'genready' ),
 		);

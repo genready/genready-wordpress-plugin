@@ -333,6 +333,25 @@ class LogsTest extends TestCase {
 		$this->assertSame( 1, preg_match( '//u', $reason ) );
 	}
 
+	/** Text of the owner in Wordfence => text on the screen. */
+	public function reasons_with_an_address(): array {
+		return array(
+			array( 'Too many hits from 66.249.66.1', 'Too many hits from (IP address)' ),
+			array( 'Range 203.0.113.0/24, port 203.0.113.9:80.', 'Range (IP address)/24, port (IP address):80.' ),
+			array( 'Blocked 2001:db8::1, 2001:DB8:0:0:0:0:0:2 and ::ffff:198.51.100.7.', 'Blocked (IP address), (IP address) and (IP address).' ),
+			array( 'Address:2001:db8:: at 10:20:30', 'Address:(IP address) at 10:20:30' ),
+			array( 'Exceeded 1.5 per minute, version 9.2.1: add a bad face', 'Exceeded 1.5 per minute, version 9.2.1: add a bad face' ),
+			array( str_repeat( 'x', 190 ) . ' 203.0.113.25', str_repeat( 'x', 190 ) . ' (IP addre' ),
+		);
+	}
+
+	/** @dataProvider reasons_with_an_address */
+	public function test_a_reason_holds_no_address( string $reason, string $want ): void {
+		$this->db->oldest   = (string) ( self::NOW - 86400 );
+		$this->db->log_rows = array( $this->wf_row( $this->on_list( 'gptbot' ), 'GPTBot', array( 'actionDescription' => $reason ) ) );
+		$this->assertSame( $want, $this->wordfence()->read( $this->since() )['rows'][0]['reason'] );
+	}
+
 	// All In One Security.
 
 	public function test_rows_are_summed_by_list_and_rule(): void {
@@ -382,6 +401,32 @@ class LogsTest extends TestCase {
 		$this->assertSame( array( 'rows' => array(), 'proxy' => 0, 'oldest' => self::NOW - 86400 ), $this->aios()->read( $this->since() ) );
 		$this->db->log_rows[] = $this->aios_row( $this->on_list( 'anthropic' ), 'Blocked IPs' );
 		$this->assertSame( array( 'Blocked IPs' ), array_column( $this->aios()->read( $this->since() )['rows'], 'rule' ) );
+	}
+
+	// The 6G rule "Block user-agents" has a fixed list of words. The pattern is a copy from All In One Security 5.5.1
+	// (rule-block-user-agents-6g.php). When a bot or a new version of that plugin changes this, its rows must count again.
+	public function test_the_6g_rule_for_user_agents_fits_none_of_the_bots(): void {
+		$patterns = array(
+			'/[a-z0-9]{2000,}/i',
+			'/(archive.org|binlar|casper|checkpriv|choppy|clshttp|cmsworld|diavol|dotbot|extract|feedfinder|flicky|g00g1e|harvest|heritrix|httrack|kmccrew|loader|miner|nikto|nutch|planetwork|postrank|purebot|pycurl|python|seekerspider|siclab|skygrid|sqlmap|sucker|turnit|vikspider|winhttp|xxxyy|youda|zmeu|zune)/i',
+		);
+		$this->assertCount( 17, \GenReady\Bots\Catalog::USER_AGENTS );
+		foreach ( \GenReady\Bots\Catalog::USER_AGENTS as $bot => $user_agent ) {
+			foreach ( $patterns as $pattern ) {
+				$this->assertDoesNotMatchRegularExpression( $pattern, $user_agent, $bot );
+			}
+		}
+	}
+
+	public function test_a_rule_that_fits_no_bot_counts_for_none(): void {
+		$this->db->oldest   = (string) ( self::NOW - 86400 );
+		$this->db->log_rows = array(
+			$this->aios_row( $this->on_list( 'chatgpt-user' ), 'Block user-agents' ),
+			$this->aios_row( $this->cloudflare(), 'Block user-agents' ),
+		);
+		$result             = $this->aios()->read( $this->since() );
+		$this->assertSame( array(), $result['rows'], 'Another program at an address of OpenAI.' );
+		$this->assertEmpty( $result['proxy'] );
 	}
 
 	public function test_a_log_full_of_login_rows_is_still_read(): void {

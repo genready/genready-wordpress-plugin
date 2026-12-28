@@ -111,7 +111,7 @@ class FixStepsTest extends TestCase {
 	/** @return array<string,array{string}> */
 	public function request_rules(): array {
 		$rules = array_merge( array_keys( FixSteps::AIOS_PHP_RULES ), array_keys( FixSteps::AIOS_6G_RULES ) );
-		$rules = array_diff( $rules, array( 'Block fake Googlebots', 'Block user-agents' ) );
+		$rules = array_diff( $rules, array( 'Block fake Googlebots' ) );
 		return array_combine( $rules, array_map( function ( $rule ) { return array( $rule ); }, $rules ) );
 	}
 
@@ -125,7 +125,7 @@ class FixStepsTest extends TestCase {
 		$this->assertStringContainsString( 'not at the bot', $steps[0] );
 		$this->assertStringContainsString( 'Audit logs', $steps[1] );
 		$this->assertStringContainsString( 'Find the entry with this rule at the time of the last refusal.', $steps[1] );
-		$this->assertStringContainsString( 'Give your host the time, the time zone of your site and the IP address', $steps[2] );
+		$this->assertStringContainsStringIgnoringCase( 'give your host the time, the time zone of your site and the IP address', $steps[2] );
 		$this->assertStringContainsString( 'leave the rule on and stop here', $steps[3] );
 		$this->assertStringContainsString( 'If you cannot find out, leave the rule on too.', $steps[3] );
 		$this->assertStringStartsWith( 'Go on only if a normal page of your site was refused.', $steps[4] );
@@ -133,8 +133,24 @@ class FixStepsTest extends TestCase {
 		$this->assertSame( 'Block referrer strings' !== $rule, false !== strpos( $steps[0], 'Anyone can publish a link' ), 'A link cannot choose the page that a bot comes from.' );
 	}
 
+	// This rule reads the path only, so the text after the "?" cannot be the reason.
+	public function test_the_rule_for_request_strings_asks_for_the_path(): void {
+		$steps = FixSteps::steps( self::AIOS, 'Block request strings', false );
+		$this->assertStringContainsString( 'never the text after a "?"', $steps[0] );
+		$this->assertStringContainsString( '"Refused pages"', $steps[2] );
+		$this->assertStringNotContainsString( 'with the text after the "?"', implode( ' ', $steps ) );
+		$this->assertStringContainsString( 'with the text after the "?"', self::text( self::AIOS, 'Block query strings' ) );
+	}
+
+	public function test_no_step_names_the_setting_of_a_rule_that_fits_no_bot(): void {
+		foreach ( AllInOneSecurity::NO_BOT_RULES as $rule ) {
+			$this->assertArrayNotHasKey( $rule, FixSteps::AIOS_6G_RULES );
+			$this->assertStringContainsString( 'leave the rule on', self::text( self::AIOS, $rule ) );
+		}
+	}
+
 	public function test_a_rule_that_judges_the_bot_has_no_such_step(): void {
-		foreach ( array( 'Block fake Googlebots', 'Block user-agents', 'Blocked user agents', 'Blocked IPs' ) as $rule ) {
+		foreach ( array( 'Block fake Googlebots', 'Blocked user agents', 'Blocked IPs' ) as $rule ) {
 			$this->assertStringNotContainsString( 'if the rule is right', self::text( self::AIOS, $rule ), $rule );
 		}
 	}

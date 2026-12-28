@@ -8,6 +8,7 @@
 namespace GenReady\Bots\Logs;
 
 use GenReady\Bots\Database;
+use GenReady\Bots\IpRanges;
 use GenReady\Bots\Lists;
 use GenReady\Bots\Tally;
 use GenReady\Bots\VisitorAddress;
@@ -28,6 +29,9 @@ defined( 'ABSPATH' ) || exit;
 abstract class Log {
 	/** Most rows that one read takes from the log. */
 	const MAX_ROWS = 5000;
+
+	/** Stands for an address in a text of another plugin. */
+	const ADDRESS = '(IP address)';
 
 	/** Most characters of a reason or rule text. The view escapes the text. */
 	const TEXT_LENGTH = 200;
@@ -348,8 +352,8 @@ abstract class Log {
 
 	/**
 	 * Text of another plugin as plain text of a limited length: no control characters, one
-	 * space between words, valid UTF-8 (otherwise printable ASCII only). Markup stays as it
-	 * is: the view escapes it.
+	 * space between words, valid UTF-8 (otherwise printable ASCII only), and no IP address. The owner can
+	 * write one into the reason of a block. Markup stays as it is: the view escapes it.
 	 *
 	 * @param mixed $text Text.
 	 */
@@ -360,7 +364,31 @@ abstract class Log {
 		$text = 1 === preg_match( '//u', $text )
 			? preg_replace( '/[\p{C}\s]+/u', ' ', $text )
 			: preg_replace( '/[^\x20-\x7E]+/', ' ', $text );
-		$text = trim( (string) $text );
+		$text = self::without_addresses( trim( (string) $text ) );
 		return 1 === preg_match( '/^.{0,' . self::TEXT_LENGTH . '}/us', $text, $found ) ? rtrim( $found[0] ) : '';
+	}
+
+	/**
+	 * Replace each IPv4 and IPv6 address. A candidate is a row of the characters that an address can have, and only a
+	 * real address is replaced, so a time (10:20:30) and a version (9.2.1) stay.
+	 *
+	 * @param string $text Text.
+	 */
+	private static function without_addresses( string $text ): string {
+		return (string) preg_replace_callback(
+			'/(?<![0-9a-z])[0-9a-f:.]*[:.][0-9a-f:.]*(?![0-9a-z])/i',
+			function ( array $found ): string {
+				$parts = array();
+				preg_match( '/^(\d+(?:\.\d+){3})(:\d+)?([:.]*)$/D', $found[0], $parts );
+				$tries = array( $found[0], rtrim( $found[0], '.' ), rtrim( $found[0], ':.' ), $parts[1] ?? '' );
+				foreach ( $tries as $try ) {
+					if ( '' !== IpRanges::canonical( $try ) ) {
+						return self::ADDRESS . substr( $found[0], strlen( $try ) );
+					}
+				}
+				return $found[0];
+			},
+			$text
+		);
 	}
 }

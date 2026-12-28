@@ -7,7 +7,6 @@ all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rul
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Enable advanced character string filter
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	nG firewall rules
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Show advanced options
-all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block user-agents
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block request strings
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block query strings
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block referrers

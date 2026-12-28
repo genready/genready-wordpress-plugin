@@ -27,6 +27,13 @@ class AllInOneSecurity extends Log {
 	 */
 	const NO_PAGE_RULES = array( 'Cookie based prevent bruteforce', 'Completely block XMLRPC', 'Proxy comment posting', 'Ban POST requests with blank user-agent and referer' );
 
+	/**
+	 * Rules that cannot fit any bot of Catalog::USER_AGENTS. The 6G rule "Block user-agents" has a fixed list of words
+	 * (python, nikto and the like), so a row of it is of another program, also when the address is one of OpenAI. A row
+	 * counts for nobody, as with NO_PAGE_RULES. A test holds the list of words against the user agents of the bots.
+	 */
+	const NO_BOT_RULES = array( 'Block user-agents' );
+
 	/** Longest details text in characters that is read. A rule row has about 150. */
 	const DETAILS_CHARS = 1000;
 
@@ -71,7 +78,7 @@ class AllInOneSecurity extends Log {
 	}
 
 	/**
-	 * The visit of a row. A row of NO_PAGE_RULES has no address: then it counts for nobody, but its time
+	 * The visit of a row. A row of NO_PAGE_RULES or NO_BOT_RULES has no address: then it counts for nobody, but its time
 	 * still says how far the log was read.
 	 *
 	 * @param array $row A row.
@@ -84,7 +91,7 @@ class AllInOneSecurity extends Log {
 		$rule = self::rule( $row['details'] ?? null );
 		return array(
 			'time' => $time,
-			'ip'   => in_array( $rule, self::NO_PAGE_RULES, true ) ? '' : IpRanges::canonical( $row['ip'] ?? null ),
+			'ip'   => in_array( $rule, array_merge( self::NO_PAGE_RULES, self::NO_BOT_RULES ), true ) ? '' : IpRanges::canonical( $row['ip'] ?? null ),
 			'bot'  => '',
 			'key'  => $rule,
 			'text' => '',
