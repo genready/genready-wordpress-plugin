@@ -68,6 +68,7 @@ abstract class ReportTestCase extends TestCase {
 		);
 		Functions\when( 'get_plugins' )->alias( function () { return $this->plugins; } );
 		Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
+		Functions\when( '__' )->returnArg( 1 );
 		$this->plugins   = array(
 			'wordfence/wordfence.php' => array( 'Name' => 'Wordfence Security' ),
 			self::AIOS . '/wp-security.php' => array( 'Name' => 'All-In-One Security (AIOS)' ),

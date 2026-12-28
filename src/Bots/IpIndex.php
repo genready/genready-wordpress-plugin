@@ -33,11 +33,8 @@ final class IpIndex {
 					continue;
 				}
 				$key = self::masked( $parts['address'], $parts['length'] );
-				$at  = &$tables[ strlen( $parts['address'] ) ][ $parts['length'] ];
-				if ( ! isset( $at[ $key ] ) ) {
-					$at[ $key ] = $order; // The lists come in order: the first one stays.
-				}
-				unset( $at );
+
+				$tables[ strlen( $parts['address'] ) ][ $parts['length'] ][ $key ][ $order ] = true;
 			}
 		}
 		return array(
@@ -47,22 +44,19 @@ final class IpIndex {
 	}
 
 	/**
-	 * The first list that holds the address.
+	 * All lists that hold the address.
 	 *
 	 * @param array  $table Result of build().
 	 * @param string $ip    Address. IPv4 written as IPv6 counts as IPv4.
-	 * @return string|int|null The id of the list, or null when no list holds it or it is no address.
+	 * @return array The ids of the lists in the order of build(). Empty when no list holds it or it is no address.
 	 */
-	public static function find( array $table, string $ip ) {
+	public static function find( array $table, string $ip ): array {
 		$address = IpRanges::binary( $ip );
-		$best    = null;
+		$found   = array();
 		foreach ( '' === $address ? array() : ( $table['tables'][ strlen( $address ) ] ?? array() ) as $length => $keys ) {
-			$order = $keys[ self::masked( $address, $length ) ] ?? null;
-			if ( null !== $order && ( null === $best || $order < $best ) ) {
-				$best = $order;
-			}
+			$found += $keys[ self::masked( $address, $length ) ] ?? array();
 		}
-		return null === $best ? null : $table['ids'][ $best ];
+		return array_values( array_intersect_key( $table['ids'], $found ) );
 	}
 
 	/**

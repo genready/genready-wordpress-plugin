@@ -211,23 +211,4 @@ final class Catalog {
 		}
 		return $status >= 500 && $status <= 599 ? 'server_error' : '';
 	}
-
-	/**
-	 * The bots that one address list proves.
-	 *
-	 * @param string $list_id List id.
-	 * @return string[] Bot ids, in catalog order.
-	 */
-	public static function bots_of_list( string $list_id ): array {
-		if ( '' === $list_id ) {
-			return array();
-		}
-		$ids = array();
-		foreach ( self::BOTS as $id => $bot ) {
-			if ( $list_id === $bot['list'] ) {
-				$ids[] = $id;
-			}
-		}
-		return $ids;
-	}
 }

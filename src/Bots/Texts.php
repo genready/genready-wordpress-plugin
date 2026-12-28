@@ -67,6 +67,28 @@ final class Texts {
 	}
 
 	/**
+	 * Why a line names more than one bot. The owner can block one of them on purpose, and the line can then
+	 * be right to stay: the log cannot say that it was not the other one.
+	 *
+	 * @param array $line Line of Report::data().
+	 * @return string '' for the line of one bot.
+	 */
+	public static function could_be( array $line ): string {
+		if ( ! $line['could_be'] ) {
+			return '';
+		}
+		$text = $line['shared']
+			? __( 'These bots use the same addresses, and the log does not say which one it was.', 'genready' )
+			/* translators: %s: names of bots. */
+			: sprintf( __( 'We do not know which of its bots it was: %s.', 'genready' ), wp_sprintf( '%l', $line['could_be'] ) );
+		if ( ! $line['chosen'] ) {
+			return $text . ' ' . __( 'If you block one of them on purpose, it can be that one.', 'genready' );
+		}
+		/* translators: %s: name of a bot, or names. */
+		return $text . ' ' . sprintf( _n( 'You block %s on purpose, so it can be that one.', 'You block %s on purpose, so it can be one of these.', count( $line['chosen'] ), 'genready' ), wp_sprintf( '%l', $line['chosen'] ) );
+	}
+
+	/**
 	 * Who refused.
 	 *
 	 * @param array $cause slug, name and rule of a line.

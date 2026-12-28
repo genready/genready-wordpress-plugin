@@ -209,9 +209,26 @@ class BotsViewTest extends TestCase {
 		$this->assertMatchesRegularExpression( '/Not sure OpenAI /', $text, 'A bot that the line names is not named again.' );
 	}
 
+	public function test_a_shared_address_names_all_its_bots_and_a_block_on_purpose(): void {
+		$shared = array( 'key' => 'list:oai-searchbot+gptbot', 'label' => 'OpenAI (OAI-SearchBot or GPTBot)', 'names' => array( 'OAI-SearchBot', 'GPTBot' ), 'could_be' => array( 'OpenAI', 'GPTBot' ), 'shared' => true, 'total' => null, 'read' => null );
+		$text   = $this->text( array( 'refused' => array( $this->screen_line( $shared ) ), 'unsure' => array( 'OpenAI', 'GPTBot' ) ) );
+		$this->assertStringContainsString( 'Your site refuses OpenAI (OAI-SearchBot or GPTBot)', $text );
+		$this->assertStringContainsString( 'These bots use the same addresses, and the log does not say which one it was. If you block one of them on purpose, it can be that one.', $text );
+		$this->assertStringNotContainsString( 'Not sure', $text );
+		$text = $this->text( array( 'refused' => array( $this->screen_line( array_merge( $shared, array( 'chosen' => array( 'GPTBot' ) ) ) ) ) ) );
+		$this->assertStringContainsString( 'which one it was. You block GPTBot on purpose, so it can be that one.', $text );
+		$this->assertStringNotContainsString( 'If you block one of them', $text );
+	}
+
+	public function test_a_choice_at_other_lines_has_no_undo_here(): void {
+		$html = $this->html( array( 'visits' => 9, 'on_purpose' => array( $this->screen_line( array( 'undo' => false ) ) ) ) );
+		$this->assertStringContainsString( 'You block these on purpose', $html );
+		$this->assertNotContains( 'Undo for Googlebot', $this->buttons( $html ) );
+	}
+
 	public function test_two_lines_of_a_bot_have_different_buttons(): void {
 		$later   = $this->screen_line( array( 'key' => 'Googlebot:later', 'later' => true, 'status' => 503 ) );
-		$html    = $this->html( array( 'refused' => array( $this->screen_line(), $later ), 'on_purpose' => array( $this->screen_line( array( 'key' => 'bingbot', 'label' => 'Bingbot' ) ), $this->screen_line( array( 'key' => 'bingbot:later', 'label' => 'Bingbot', 'later' => true ) ) ) ) );
+		$html    = $this->html( array( 'refused' => array( $this->screen_line(), $later ), 'on_purpose' => array( $this->screen_line( array( 'key' => 'bingbot', 'label' => 'Bingbot', 'undo' => true ) ), $this->screen_line( array( 'key' => 'bingbot:later', 'label' => 'Bingbot', 'later' => true, 'undo' => true ) ) ) ) );
 		$buttons = $this->buttons( $html );
 		$this->assertSame( $buttons, array_values( array_unique( $buttons ) ) );
 		$this->assertStringContainsString( 'Your site tells Googlebot to come back later', $html );
@@ -219,7 +236,7 @@ class BotsViewTest extends TestCase {
 	}
 
 	public function test_on_purpose_is_quiet_and_has_undo(): void {
-		$html = $this->html( array( 'visits' => 9, 'on_purpose' => array( $this->screen_line() ) ) );
+		$html = $this->html( array( 'visits' => 9, 'on_purpose' => array( $this->screen_line( array( 'undo' => true ) ) ) ) );
 		$this->assertStringContainsString( 'You block these on purpose', $html );
 		$this->assertContains( 'Undo for Googlebot', $this->buttons( $html ) );
 		$this->assertStringContainsString( 'data-genready-on="0"', $html );

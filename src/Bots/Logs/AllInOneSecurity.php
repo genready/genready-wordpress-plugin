@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Table aiowps_audit_log, rows with the event 'rule_triggered'. The log has an address and the
  * name of the rule, but no user agent and no status. So the address alone gives the company:
- * the list of a bot that holds it (see Lists::list_of()). The columns stacktrace and the rest
+ * the lists that hold it (see Lists::lists_of()). The columns stacktrace and the rest
  * are never read.
  */
 class AllInOneSecurity extends Log {

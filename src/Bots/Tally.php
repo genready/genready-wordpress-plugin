@@ -10,7 +10,7 @@ namespace GenReady\Bots;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The counts of one window, for each bot. It uses no WordPress function and makes no query.
+ * The counts of one window, for each bot. It makes no query.
  *
  * A refusal can be in the counts and in a log. The rules, in this order: never lose a refusal that
  * the recorder has, never count one twice.
@@ -25,6 +25,8 @@ defined( 'ABSPATH' ) || exit;
  *   and its login (401) write no log entry, so they are left alone. Its author check sends 403 and writes
  *   none either. We cannot tell it from the firewall, so the number can be too low.
  *   In its other modes the log gives only the name of the rule.
+ * - An address can be on the lists of more bots, also of two companies. Such an entry belongs to all of them, so it
+ *   gets a line of its own that names them all.
  * - A bot that an entry of this log can mean is never clear, whatever the numbers say: unsure() names it.
  *
  * A log entry is one refused request (All In One Security 5.5.1 ends the request at its first
@@ -36,6 +38,9 @@ final class Tally {
 	const LATER = ':later';
 	/** Start of the key of a company line, see Report::data(). */
 	const LIST_KEY = 'list:';
+
+	/** Between two list ids, for an address that is on both lists. */
+	const AND_LIST = '+';
 
 	/** The answer of the firewall of All In One Security. */
 	const FIREWALL_STATUS = 403;
@@ -110,6 +115,25 @@ final class Tally {
 	}
 
 	/**
+	 * The bots that an address on these lists can be.
+	 *
+	 * @param string $lists One list id, or more with AND_LIST between them, in the order of the catalog.
+	 * @return string[] Bot ids in the order of the catalog. Empty when it is written in another way or one id is unknown.
+	 */
+	public static function bots_of( string $lists ): array {
+		$ids   = explode( self::AND_LIST, $lists );
+		$bots  = array();
+		$known = array();
+		foreach ( Catalog::BOTS as $id => $bot ) {
+			if ( null !== $bot['list'] && in_array( $bot['list'], $ids, true ) ) {
+				$bots[]                = $id;
+				$known[ $bot['list'] ] = true;
+			}
+		}
+		return array_keys( $known ) === $ids ? $bots : array();
+	}
+
+	/**
 	 * A copy with causes of its own, so a join that fails changes nothing in the original.
 	 */
 	public function __clone() {
@@ -178,7 +202,9 @@ final class Tally {
 
 	/**
 	 * Join the log of All In One Security. See the comment of the class. A list with one bot gives the
-	 * bot. The log has no user agent, so a list with more bots gives a line for the company.
+	 * bot. The log has no user agent, so a list with more bots gives a line for the company, and an address on
+	 * more lists gives a line for all their bots. The lists with the fewest bots come first: a refusal in the
+	 * counts of GPTBot explains an entry that can only be GPTBot, before one that can also be another bot.
 	 *
 	 * @param string  $slug   Plugin folder.
 	 * @param array[] $rows   Rows of Logs\AllInOneSecurity::read().
@@ -190,16 +216,24 @@ final class Tally {
 		foreach ( $rows as $row ) {
 			$lists[ $row['list'] ][] = $row;
 		}
-		foreach ( $lists as $list => $entries ) {
-			$bots = Catalog::bots_of_list( (string) $list );
-			if ( ! $bots ) {
-				continue;
+		$bots_of = array();
+		foreach ( array_keys( $lists ) as $list ) {
+			$bots_of[ $list ] = self::bots_of( (string) $list );
+		}
+		uasort(
+			$bots_of,
+			function ( $a, $b ) {
+				return array( count( $a ), $a ) <=> array( count( $b ), $b );
 			}
+		);
+		$taken = array(); // Key of a line => its refusals that an entry of the log explains already.
+		foreach ( array_filter( $bots_of ) as $list => $bots ) {
+			$entries       = $lists[ $list ];
 			$this->in_log += array_fill_keys( $bots, true );
 
 			$keys = $this->firewall_lines( $slug, $bots, $oldest );
 			if ( $early ) {
-				$missing = array_sum( array_column( $entries, 'count' ) ) - $this->firewall_refusals( $slug, $keys );
+				$missing = $this->not_counted( $slug, $keys, array_sum( array_column( $entries, 'count' ) ), $taken );
 				if ( $missing > 0 ) {
 					$keys = array( $this->add_logged( $slug, (string) $list, $bots, $missing, max( array_column( $entries, 'last_at' ) ) ) );
 				} elseif ( count( $bots ) > 1 ) {
@@ -222,8 +256,8 @@ final class Tally {
 	 * @param bool $counted Whether the visits were counted. Without it no line has a total.
 	 * @param bool $covers  Whether the counts go back to the start of the window. If not, a total with entries of
 	 *                      a log would compare 7 days of refusals with fewer days of visits, so it is null.
-	 * @return array[] key, label, could_be, refused, from_log, total, read, status, later, by (slug, rule), last_at, and
-	 *                 for the caller bots (ids).
+	 * @return array[] key, label, names, could_be, shared, refused, from_log, total, read, status, later, by (slug, rule)
+	 *                 and last_at.
 	 */
 	public function lines( bool $counted, bool $covers ): array {
 		$lines = array();
@@ -233,8 +267,10 @@ final class Tally {
 			$causes  = $line['causes'];
 			$lines[] = array(
 				'key'      => $key,
-				'label'    => '' === $line['list'] ? Labels::of( $line['bots'] )[0] : Catalog::BOTS[ $line['bots'][0] ]['label'],
+				'label'    => '' === $line['list'] ? Labels::of( $line['bots'] )[0] : Labels::of_lists( explode( self::AND_LIST, $line['list'] ), $line['bots'] ),
+				'names'    => $line['bots'],
 				'could_be' => '' === $line['list'] ? array() : Labels::of( $line['bots'] ),
+				'shared'   => false !== strpos( $line['list'], self::AND_LIST ),
 				'refused'  => array_sum( array_column( $causes, 'count' ) ),
 				'from_log' => $line['from_log'],
 				'total'    => $known ? $seen['visits'] + $seen['logged'] : null,
@@ -243,7 +279,6 @@ final class Tally {
 				'later'    => $line['later'],
 				'by'       => Cause::by( $causes ),
 				'last_at'  => max( array_column( $causes, 'last_at' ) ),
-				'bots'     => $line['bots'],
 			);
 		}
 		usort(
@@ -352,7 +387,7 @@ final class Tally {
 	 *
 	 * @param string   $key     Key.
 	 * @param string[] $bots    The bots that the line can mean.
-	 * @param string   $list_id List id of a company line, or ''.
+	 * @param string   $list_id List ids of a line that can mean more bots, see bots_of(), or ''.
 	 * @param bool     $later   Whether the answer was 503.
 	 * @return string The key.
 	 */
@@ -402,25 +437,30 @@ final class Tally {
 	}
 
 	/**
-	 * The refusals in these lines that can come from the firewall.
+	 * How many entries of the log are in none of these lines yet. A refusal in the counts explains one entry only.
 	 *
-	 * @param string   $slug Plugin folder.
-	 * @param string[] $keys Keys of firewall_lines().
+	 * @param string   $slug    Plugin folder.
+	 * @param string[] $keys    Keys of firewall_lines().
+	 * @param int      $entries Entries of the log.
+	 * @param int[]    $taken   Key => refusals that explain an entry already, changed.
 	 */
-	private function firewall_refusals( string $slug, array $keys ): int {
-		$sum = 0;
+	private function not_counted( string $slug, array $keys, int $entries, array &$taken ): int {
 		foreach ( $keys as $key ) {
-			$sum += $this->lines[ $key ]['causes'][ $slug ]->statuses[ self::FIREWALL_STATUS ];
+			$used = $taken[ $key ] ?? 0;
+			$same = min( $entries, max( 0, $this->lines[ $key ]['causes'][ $slug ]->statuses[ self::FIREWALL_STATUS ] - $used ) );
+
+			$taken[ $key ] = $used + $same;
+			$entries      -= $same;
 		}
-		return $sum;
+		return $entries;
 	}
 
 	/**
 	 * Add refusals that only the log of All In One Security knows. The log has no status.
 	 *
 	 * @param string   $slug    Plugin folder.
-	 * @param string   $list_id List id.
-	 * @param string[] $bots    The bots of the list.
+	 * @param string   $list_id List ids, see bots_of().
+	 * @param string[] $bots    Their bots.
 	 * @param int      $count   How many.
 	 * @param int      $last_at Unix time of the last one.
 	 * @return string Key of the line.

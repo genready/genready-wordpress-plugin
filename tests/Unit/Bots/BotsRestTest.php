@@ -171,8 +171,13 @@ class BotsRestTest extends TestCase {
 		$this->assertSame( array( 'list:anthropic', 'bingbot:later' ), $this->options[ Check::PURPOSE ] );
 	}
 
+	public function test_the_key_of_a_shared_address_is_known_in_the_order_of_the_catalog(): void {
+		$this->purpose( 'list:oai-searchbot+gptbot' );
+		$this->assertSame( array( 'list:oai-searchbot+gptbot' ), $this->options[ Check::PURPOSE ] );
+	}
+
 	public function test_an_unknown_key_changes_nothing(): void {
-		foreach ( array( '', 'Nobot', 'googlebot', 'list:', 'list:nobody', 'Googlebot:later:later', 'later', '<script>', array( 'Googlebot' ), 0, null ) as $key ) {
+		foreach ( array( 'list:gptbot+oai-searchbot', 'list:gptbot+gptbot', 'list:gptbot+nobody', 'list:gptbot+', 'list:+gptbot', '', 'Nobot', 'googlebot', 'list:', 'list:nobody', 'Googlebot:later:later', 'later', '<script>', array( 'Googlebot' ), 0, null ) as $key ) {
 			$this->assert_error( $this->purpose( $key ), 'does not know this bot' );
 		}
 		$this->assertSame( array(), $this->options );

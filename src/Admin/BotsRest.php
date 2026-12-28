@@ -132,7 +132,7 @@ final class BotsRest {
 	}
 
 	/**
-	 * Whether a line can have this key: a bot id or "list:" and a list id, each also with ":later".
+	 * Whether a line can have this key: a bot id or "list:" and the ids for Tally::bots_of(), each also with ":later".
 	 *
 	 * @param mixed $key Value from a request or from the option.
 	 */
@@ -142,7 +142,7 @@ final class BotsRest {
 		}
 		$name = substr( $key, -strlen( Tally::LATER ) ) === Tally::LATER ? substr( $key, 0, -strlen( Tally::LATER ) ) : $key;
 		if ( 0 === strpos( $name, Tally::LIST_KEY ) ) {
-			return array() !== Catalog::bots_of_list( substr( $name, strlen( Tally::LIST_KEY ) ) );
+			return array() !== Tally::bots_of( substr( $name, strlen( Tally::LIST_KEY ) ) );
 		}
 		return isset( Catalog::BOTS[ $name ] );
 	}

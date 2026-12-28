@@ -144,8 +144,12 @@ class Report {
 	 * The data of the screen.
 	 *
 	 * A line (refused, training, on_purpose) has these keys:
-	 * - key: bot id, or 'list:' and the list id for a company; ':later' at the end for the answer 503.
-	 * - label, and could_be: the labels of the bots of a company line, else empty.
+	 * - key: bot id, or 'list:' and the list ids (see Tally::bots_of()) for a line that can mean more bots;
+	 *   ':later' at the end for the answer 503.
+	 * - label, names (bot ids, the words that block lists use), and could_be: the labels of the bots of a line that
+	 *   can mean more bots, else empty. shared: true when these bots are on different lists.
+	 * - chosen: the bots of could_be that the owner blocks on purpose (ids). undo: whether the owner made that
+	 *   choice for this line.
 	 * - refused, and from_log: how many of them only a log knows. A log can hold requests that are
 	 *   no page visits, such as the login page.
 	 * - total: all visits of the bot. read: the visits that got a page, so 0 means that the bot got none.
@@ -453,8 +457,6 @@ class Report {
 		$purpose = get_option( Check::PURPOSE, array() );
 		$purpose = is_array( $purpose ) ? $purpose : array();
 		foreach ( $tally->lines( $counted, $covers ) as $line ) {
-			$bots = $line['bots'];
-			unset( $line['bots'] );
 			foreach ( $line['by'] as $i => $cause ) {
 				$line['by'][ $i ] = array(
 					'slug' => $cause['slug'],
@@ -462,10 +464,14 @@ class Report {
 					'rule' => $cause['rule'],
 				);
 			}
-			$group = Labels::only_training( $bots ) ? 'training' : 'refused';
-			$group = in_array( $line['key'], $purpose, true ) ? 'on_purpose' : $group;
+			$line['undo']   = in_array( $line['key'], $purpose, true );
+			$line['chosen'] = $line['could_be'] ? array_values( array_intersect( $line['names'], $purpose ) ) : array();
+			// One blocked bot of two is no answer: the log cannot say that it was not the other one.
+			$is_on_purpose = $line['undo'] || ( $line['could_be'] && $line['chosen'] === $line['names'] );
+			$group         = Labels::only_training( $line['names'] ) ? 'training' : 'refused';
+			$group         = $is_on_purpose ? 'on_purpose' : $group;
 
-			$line['pages']    = 'refused' === $group && $counted ? $this->pages( $line, $bots, $day ) : array();
+			$line['pages']    = 'refused' === $group && $counted ? $this->pages( $line, $day ) : array();
 			$data[ $group ][] = $line;
 		}
 		$data['unsure']        = $tally->unsure();
@@ -490,16 +496,15 @@ class Report {
 	 * The pages of a line. No query when the store cannot have one: it keeps no page of Google and
 	 * Bing, none for a 503, and nothing of a refusal that only a log knows.
 	 *
-	 * @param array    $line Line.
-	 * @param string[] $bots Its bots.
-	 * @param string   $day  First day.
+	 * @param array  $line Line.
+	 * @param string $day  First day.
 	 * @return string[]
 	 */
-	private function pages( array $line, array $bots, string $day ): array {
-		if ( $line['later'] || $line['refused'] === $line['from_log'] || 'engines' === Catalog::BOTS[ $bots[0] ]['group'] ) {
+	private function pages( array $line, string $day ): array {
+		if ( $line['later'] || $line['refused'] === $line['from_log'] || 'engines' === Catalog::BOTS[ $line['names'][0] ]['group'] ) {
 			return array();
 		}
-		return $this->store->refused_pages( $bots[0], $day, self::MAX_PAGES );
+		return $this->store->refused_pages( $line['names'][0], $day, self::MAX_PAGES );
 	}
 
 	/**

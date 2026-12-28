@@ -30,6 +30,12 @@ class ReportJoinTest extends ReportTestCase {
 			'early AIOS, log younger than a 403' => array( array( $search, array( 'refusals', 'Claude-User', 5, $aios, array( 'day' => '2026-12-22', 'last_at' => self::NOW - 5 * 86400 ) ) ), null, array( array( 'anthropic', 5 ) ), true, array( 'Claude-User' => array( 5, 5, 0 ), 'list:anthropic' => array( 5, null, 5 ) ), array( 'oldest' => self::NOW - 86400 ) ),
 			'both early'                         => array( array( $pages ), array( array( 'Googlebot', 5, 403 ) ), array( array( 'googlebot', 4 ) ), true, array( 'Googlebot' => array( 9, 29, 9 ) ) ),
 			'early Wordfence, normal AIOS'       => array( array( $pages, array( 'refusals', 'Googlebot', 3, $aios ) ), array( array( 'Googlebot', 5, 403 ) ), array( array( 'googlebot', 3 ) ), false, array( 'Googlebot' => array( 8, 28, 5 ) ) ),
+			'shared, log only'                   => array( array( $search ), null, array( array( 'oai-searchbot+gptbot', 12 ) ), true, array( 'list:oai-searchbot+gptbot' => array( 12, null, 12 ) ) ),
+			'shared, both bots alone too'        => array( array( $search ), null, array( array( 'oai-searchbot+gptbot', 12 ), array( 'gptbot', 5 ), array( 'oai-searchbot', 2 ) ), true, array( 'GPTBot' => array( 5, 5, 5 ), 'OAI-SearchBot' => array( 2, 2, 2 ), 'list:oai-searchbot+gptbot' => array( 12, null, 12 ) ) ),
+			'shared, normal mode before'         => array( array( $search, array( 'refusals', 'GPTBot', 5, $aios ) ), null, array( array( 'oai-searchbot+gptbot', 2 ), array( 'gptbot', 5 ) ), true, array( 'GPTBot' => array( 5, 5, 0 ), 'list:oai-searchbot+gptbot' => array( 2, null, 2 ) ) ),
+			'shared, counted before'             => array( array( $search, array( 'refusals', 'GPTBot', 5, $aios ) ), null, array( array( 'oai-searchbot+gptbot', 2 ), array( 'gptbot', 3 ) ), true, array( 'GPTBot' => array( 5, 5, 0 ) ) ),
+			'shared, AIOS in its normal mode'    => array( array( $search, array( 'refusals', 'GPTBot', 5, $aios ) ), null, array( array( 'oai-searchbot+gptbot', 5 ) ), false, array( 'GPTBot' => array( 5, 5, 0 ) ) ),
+			'shared by two companies'            => array( array( $search ), null, array( array( 'perplexitybot+gptbot', 4 ) ), true, array( 'list:perplexitybot+gptbot' => array( 4, null, 4 ) ) ),
 			'three lists'                        => array( array( array( 'visits', 'Claude-User', 3 ), array( 'refusals', 'Claude-User', 2, 'alpha' ) ), null, array( array( 'anthropic', 6 ), array( 'ccbot', 4 ), array( 'googlebot', 1 ) ), true, array( 'CCBot' => array( 4, 4, 4 ), 'Claude-User' => array( 2, 5, 0 ), 'Googlebot' => array( 1, 1, 1 ), 'list:anthropic' => array( 6, null, 6 ) ) ),
 		);
 	}
@@ -77,6 +83,64 @@ class ReportJoinTest extends ReportTestCase {
 			$found = array_intersect( array_unique( $places ), array( $bot['label'], $bot['label'] . " ($id)" ) );
 			$this->assertCount( 1, $found, $id );
 		}
+	}
+
+	// An address that two bots share.
+
+	/** The log has 12 refusals from an address of both OpenAI bots. */
+	private function shared( array $purpose = array(), string $lists = 'oai-searchbot+gptbot' ): array {
+		$this->options[ \GenReady\Bots\Check::PURPOSE ] = $purpose;
+		$this->counted_long_ago();
+		$this->visits( 'GPTBot', 3 );
+		$this->visits( 'OAI-SearchBot', 3 );
+		$this->visits( 'Googlebot', 3 );
+		$this->early( self::AIOS );
+		$this->aios_log( array( $this->aios_row( $lists, 12, 'Blocked user agents' ) ) );
+		return $this->data();
+	}
+
+	public function test_a_shared_address_names_both_bots_and_none_is_clear(): void {
+		$data = $this->shared();
+		$line = $data['refused'][0];
+		$this->assertSame( 'OpenAI (OAI-SearchBot or GPTBot)', $line['label'] );
+		$this->assertSame( array( 'OAI-SearchBot', 'GPTBot' ), $line['names'] );
+		$this->assertSame( array( 'OpenAI', 'GPTBot' ), $line['could_be'] );
+		$this->assertTrue( $line['shared'] );
+		$this->assertSame( array(), $line['chosen'] );
+		$this->assertSame( array( 'Googlebot' ), $data['clear'] );
+		$this->assertSame( array( 'OpenAI', 'GPTBot' ), $data['unsure'] );
+	}
+
+	public function test_an_address_of_two_companies_names_no_company(): void {
+		$this->assertSame( 'PerplexityBot or GPTBot', $this->shared( array(), 'perplexitybot+gptbot' )['refused'][0]['label'] );
+	}
+
+	public function test_three_bots_at_one_address(): void {
+		$this->assertSame( 'PerplexityBot, GPTBot or Amazonbot', $this->shared( array(), 'perplexitybot+gptbot+amazonbot' )['refused'][0]['label'] );
+	}
+
+	public function test_only_training_bots_at_a_shared_address_are_no_warning(): void {
+		$data = $this->shared( array(), 'gptbot+ccbot' );
+		$this->assertSame( array( 'list:gptbot+ccbot' ), $this->keys( $data['training'] ) );
+		$this->assertSame( array(), $data['refused'] );
+	}
+
+	// It can be the bot that the owner blocks, or the other one. The log does not say it, so the line stays.
+	public function test_one_bot_on_purpose_stays_a_warning_that_names_it(): void {
+		$line = $this->shared( array( 'GPTBot' ) )['refused'][0];
+		$this->assertSame( 'list:oai-searchbot+gptbot', $line['key'] );
+		$this->assertSame( array( 'GPTBot' ), $line['chosen'] );
+	}
+
+	public function test_all_its_bots_on_purpose_is_on_purpose_without_undo(): void {
+		$data = $this->shared( array( 'GPTBot', 'OAI-SearchBot' ) );
+		$this->assertSame( array(), $data['refused'] );
+		$this->assertSame( array( false ), array_column( $data['on_purpose'], 'undo' ), 'The choice is at the two bots.' );
+	}
+
+	public function test_the_line_itself_on_purpose_has_undo(): void {
+		$data = $this->shared( array( 'list:oai-searchbot+gptbot' ) );
+		$this->assertSame( array( true ), array_column( $data['on_purpose'], 'undo' ) );
 	}
 
 	// All In One Security: refusals that its log never has.

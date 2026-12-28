@@ -44,7 +44,7 @@ class Lists {
 	private $data = null;
 
 	/**
-	 * Index of all lists for list_of(). Null until the first list_of(): confirms(), which the
+	 * Index of all lists for lists_of(). Null until the first lists_of(): confirms(), which the
 	 * recorder calls on a visit, never builds it.
 	 *
 	 * @var array|null
@@ -76,17 +76,18 @@ class Lists {
 	}
 
 	/**
-	 * The first list that holds the address. The answer of the first call needs an index of all
-	 * prefixes (built once, about as long as one scan). Each next call is a few hash look-ups.
+	 * All lists that hold the address. It can be more than one: OpenAI publishes a part of the ranges of
+	 * GPTBot for OAI-SearchBot too, and an address then proves neither of the two. The answer of the first call
+	 * needs an index of all prefixes (built once, about as long as one scan). Each next call is a few hash look-ups.
 	 *
 	 * @param string $ip Address.
-	 * @return string List id, or ''.
+	 * @return string[] List ids in the order of Catalog::BOTS. Empty when no list holds it.
 	 */
-	public function list_of( string $ip ): string {
+	public function lists_of( string $ip ): array {
 		if ( null === $this->index ) {
 			$this->index = IpIndex::build( $this->data()['lists'] );
 		}
-		return (string) IpIndex::find( $this->index, $ip );
+		return IpIndex::find( $this->index, $ip );
 	}
 
 	/**

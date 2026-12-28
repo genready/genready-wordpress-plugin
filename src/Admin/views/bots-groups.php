@@ -102,7 +102,7 @@ if ( $rules ) {
 					<?php foreach ( $group[1] as $i => $item ) : ?>
 						<p>
 							<?php echo esc_html( $item ); ?>
-							<?php if ( isset( $group[3] ) ) : ?>
+							<?php if ( isset( $group[3] ) && $group[3][ $i ]['undo'] ) : ?>
 								<?php
 								$line = $group[3][ $i ];
 								/* translators: %s: name of a bot. */

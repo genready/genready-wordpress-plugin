@@ -78,7 +78,9 @@ trait BotsScreen {
 			array(
 				'key'      => 'Googlebot',
 				'label'    => 'Googlebot',
+				'names'    => array( 'Googlebot' ),
 				'could_be' => array(),
+				'shared'   => false,
 				'refused'  => 230,
 				'from_log' => 0,
 				'total'    => 2130,
@@ -87,6 +89,8 @@ trait BotsScreen {
 				'later'    => false,
 				'by'       => array( $this->screen_cause( 'alpha', 'Alpha Shield' ) ),
 				'last_at'  => $this->now - 3 * 86400,
+				'undo'     => false,
+				'chosen'   => array(),
 				'pages'    => array(),
 			),
 			$changes

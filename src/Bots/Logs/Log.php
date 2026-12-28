@@ -9,6 +9,7 @@ namespace GenReady\Bots\Logs;
 
 use GenReady\Bots\Database;
 use GenReady\Bots\Lists;
+use GenReady\Bots\Tally;
 use GenReady\Bots\VisitorAddress;
 
 defined( 'ABSPATH' ) || exit;
@@ -255,7 +256,7 @@ abstract class Log {
 	 * @param string   $bot        Bot id, or '' when the log has no user agent.
 	 * @param string[] $cloudflare Ranges of Cloudflare.
 	 * @param array    $memo       Answers of this read.
-	 * @return string PROXY, a bot id, a list id, or '' (no bot we can prove).
+	 * @return string PROXY, a bot id, list ids for Tally::bots_of(), or '' (no bot we can prove).
 	 */
 	private function who( string $ip, string $bot, array $cloudflare, array &$memo ): string {
 		$id = $bot . "\0" . $ip;
@@ -265,7 +266,7 @@ abstract class Log {
 			} elseif ( '' !== $bot ) {
 				$memo[ $id ] = $this->lists->confirms( $bot, $ip ) ? $bot : '';
 			} else {
-				$memo[ $id ] = $this->lists->list_of( $ip );
+				$memo[ $id ] = implode( Tally::AND_LIST, $this->lists->lists_of( $ip ) );
 			}
 		}
 		return $memo[ $id ];

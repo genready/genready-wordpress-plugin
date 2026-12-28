@@ -30,8 +30,7 @@ $done = sprintf( __( '%s is now in the list "You block these on purpose".', 'gen
 <div class="genready-bots__line">
 	<h3><?php echo esc_html( $heading ); ?></h3>
 	<?php if ( $line['could_be'] ) : ?>
-		<?php /* translators: %s: names of bots. */ ?>
-		<p><?php echo esc_html( sprintf( __( 'We do not know which of its bots it was: %s.', 'genready' ), wp_sprintf( '%l', $line['could_be'] ) ) ); ?></p>
+		<p><?php echo esc_html( Texts::could_be( $line ) ); ?></p>
 	<?php endif; ?>
 	<p class="genready-bots__count"><?php echo esc_html( Texts::refusals( $line ) ); ?></p>
 	<?php if ( $line['total'] > 0 ) : ?>

@@ -16,7 +16,9 @@ class ReportLinesTest extends ReportTestCase {
 				array(
 					'key'      => 'Googlebot',
 					'label'    => 'Googlebot',
+					'names'    => array( 'Googlebot' ),
 					'could_be' => array(),
+					'shared'   => false,
 					'refused'  => 1,
 					'from_log' => 0,
 					'total'    => 500,
@@ -25,6 +27,8 @@ class ReportLinesTest extends ReportTestCase {
 					'later'    => false,
 					'by'       => array( array( 'slug' => 'alpha', 'name' => 'Alpha Shield', 'rule' => '' ) ),
 					'last_at'  => self::NOW - 500,
+					'undo'     => false,
+					'chosen'   => array(),
 					'pages'    => array(),
 				),
 			),

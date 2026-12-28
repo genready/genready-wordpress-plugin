@@ -2,6 +2,7 @@
 namespace GenReady\Tests\Unit\Bots;
 
 use GenReady\Bots\Catalog;
+use GenReady\Bots\Tally;
 use PHPUnit\Framework\TestCase;
 
 class CatalogTest extends TestCase {
@@ -78,11 +79,12 @@ class CatalogTest extends TestCase {
 		$this->assertSame( 'refused', Catalog::outcome( 429, '', '/guide' ) );
 	}
 
-	public function test_bots_of_list(): void {
-		$this->assertSame( array( 'Claude-User', 'Claude-SearchBot', 'ClaudeBot' ), Catalog::bots_of_list( 'anthropic' ) );
-		$this->assertSame( array( 'GPTBot' ), Catalog::bots_of_list( 'gptbot' ) );
-		$this->assertSame( array(), Catalog::bots_of_list( 'nope' ) );
-		$this->assertSame( array(), Catalog::bots_of_list( '' ) );
+	public function test_the_bots_that_an_address_on_a_list_can_be(): void {
+		$this->assertSame( array( 'Claude-User', 'Claude-SearchBot', 'ClaudeBot' ), Tally::bots_of( 'anthropic' ) );
+		$this->assertSame( array( 'GPTBot' ), Tally::bots_of( 'gptbot' ) );
+		$this->assertSame( array( 'OAI-SearchBot', 'GPTBot' ), Tally::bots_of( 'oai-searchbot+gptbot' ) );
+		foreach ( array( 'nope', '', '+', 'gptbot+oai-searchbot', 'gptbot+gptbot', 'gptbot+nope' ) as $lists ) {
+			$this->assertSame( array(), Tally::bots_of( $lists ), $lists );
+		}
 	}
 }
-

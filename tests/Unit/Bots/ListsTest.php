@@ -120,7 +120,7 @@ class ListsTest extends TestCase {
 	public function test_the_real_shipped_file_confirms_a_googlebot_address(): void {
 		$lists = new Lists();
 		$this->assertTrue( $lists->confirms( 'Googlebot', '66.249.66.1' ) );
-		$this->assertSame( 'googlebot', $lists->list_of( '66.249.66.1' ) );
+		$this->assertSame( array( 'googlebot' ), $lists->lists_of( '66.249.66.1' ) );
 		$this->assertFalse( $lists->confirms( 'GPTBot', '66.249.66.1' ) );
 		$this->assertNotSame( array(), $lists->cloudflare() );
 	}
@@ -129,7 +129,7 @@ class ListsTest extends TestCase {
 		$lists = new Lists( $this->shipped( $this->file_data() ) );
 		$lists->confirms( 'GPTBot', '198.51.100.1' );
 		$lists->confirms( 'GPTBot', '198.51.100.2' );
-		$lists->list_of( '198.51.100.2' );
+		$lists->lists_of( '198.51.100.2' );
 		$lists->cloudflare();
 		$this->assertSame( 1, $this->reads );
 	}
@@ -186,7 +186,7 @@ class ListsTest extends TestCase {
 	public function test_a_missing_or_broken_file_confirms_nothing_and_warns_never(): void {
 		$missing = new Lists( $this->dir . '/nope.json' );
 		$this->assertFalse( $missing->confirms( 'GPTBot', '198.51.100.1' ) );
-		$this->assertSame( '', $missing->list_of( '198.51.100.1' ) );
+		$this->assertSame( array(), $missing->lists_of( '198.51.100.1' ) );
 		$this->assertSame( array(), $missing->cloudflare() );
 
 		$path = $this->dir . '/bot-lists.json';
@@ -230,12 +230,12 @@ class ListsTest extends TestCase {
 		$lists = new Lists( $this->shipped( $this->file_data() ) );
 		$ip    = $this->file_data()['lists']['anthropic'][0];
 		$ip    = str_replace( '/29', '', $ip );
-		foreach ( Catalog::bots_of_list( 'anthropic' ) as $bot ) {
+		foreach ( \GenReady\Bots\Tally::bots_of( 'anthropic' ) as $bot ) {
 			$this->assertTrue( $lists->confirms( $bot, $ip ), $bot );
 		}
-		$this->assertSame( 'anthropic', $lists->list_of( $ip ) );
-		$this->assertSame( '', $lists->list_of( '203.0.113.1' ) );
-		$this->assertSame( '', $lists->list_of( 'abc' ) );
+		$this->assertSame( array( 'anthropic' ), $lists->lists_of( $ip ) );
+		$this->assertSame( array(), $lists->lists_of( '203.0.113.1' ) );
+		$this->assertSame( array(), $lists->lists_of( 'abc' ) );
 	}
 
 	public function test_a_list_with_a_bad_prefix_keeps_only_the_good_ones(): void {
@@ -394,13 +394,15 @@ class ListsTest extends TestCase {
 		}
 	}
 
-	private function scan( array $data, string $ip ): string {
+	/** @return string[] Every list that holds the address, in the order of the catalog. */
+	private function scan( array $data, string $ip ): array {
+		$ids = array();
 		foreach ( array_unique( array_filter( array_column( Catalog::BOTS, 'list' ) ) ) as $id ) {
 			if ( \GenReady\Bots\IpRanges::contains( $data['lists'][ $id ], $ip ) ) {
-				return $id;
+				$ids[] = $id;
 			}
 		}
-		return '';
+		return $ids;
 	}
 
 	/** Bytes of an address plus or minus one. Null at the end of the address space. */
@@ -417,8 +419,9 @@ class ListsTest extends TestCase {
 	}
 
 	/** The same answer as scan(), from prefixes that were parsed once (the scan parses each prefix at each call: 10 ms). */
-	private function quick_scan( array $parsed, string $ip ): string {
+	private function quick_scan( array $parsed, string $ip ): array {
 		$address = inet_pton( $ip );
+		$ids     = array();
 		foreach ( $parsed as $id => $prefixes ) {
 			foreach ( $prefixes as $prefix ) {
 				if ( strlen( $prefix[0] ) !== strlen( $address ) ) {
@@ -428,20 +431,21 @@ class ListsTest extends TestCase {
 				$rest  = $prefix[1] & 7;
 				$mask  = ( 0xFF << ( 8 - $rest ) ) & 0xFF;
 				if ( 0 === strncmp( $prefix[0], $address, $whole ) && ( 0 === $rest || ( ord( $prefix[0][ $whole ] ) & $mask ) === ( ord( $address[ $whole ] ) & $mask ) ) ) {
-					return $id;
+					$ids[] = $id;
+					break;
 				}
 			}
 		}
-		return '';
+		return $ids;
 	}
 
 	/**
 	 * The edges of every prefix of the shipped lists: first and last address, one before, one after.
-	 * The reference is the scan with IpRanges::contains, which is the old way of list_of().
+	 * The reference is the scan with IpRanges::contains, which is slow and simple.
 	 * Every prefix is checked against a quick reference. Every 25th prefix is also checked against
 	 * the scan itself, and so is every prefix when GENREADY_FULL_SCAN=1 is set (about 80 seconds).
 	 */
-	public function test_list_of_gives_the_same_answers_as_the_scan_at_the_edges_of_every_prefix(): void {
+	public function test_lists_of_gives_the_same_answers_as_the_scan_at_the_edges_of_every_prefix(): void {
 		$data   = json_decode( (string) file_get_contents( dirname( __DIR__, 3 ) . '/data/bot-lists.json' ), true );
 		$lists  = new Lists();
 		$parsed = array();
@@ -475,7 +479,7 @@ class ListsTest extends TestCase {
 						continue;
 					}
 					$ip     = inet_ntop( $bytes );
-					$answer = $lists->list_of( $ip );
+					$answer = $lists->lists_of( $ip );
 					$this->assertSame( $this->quick_scan( $parsed, $ip ), $answer, $prefix . ' at ' . $ip );
 					if ( $full || 0 === $number % 25 ) {
 						$this->assertSame( $this->scan( $data, $ip ), $answer, 'The scan with IpRanges::contains: ' . $prefix . ' at ' . $ip );
@@ -490,32 +494,48 @@ class ListsTest extends TestCase {
 		$this->assertSame( array( 4, 16 ), array_keys( $kinds ), 'IPv4 and IPv6 are both checked.' );
 	}
 
-	public function test_list_of_gives_the_same_answers_for_random_addresses_and_written_forms(): void {
+	public function test_lists_of_gives_the_same_answers_for_random_addresses_and_written_forms(): void {
 		$data = json_decode( (string) file_get_contents( dirname( __DIR__, 3 ) . '/data/bot-lists.json' ), true );
 		$lists = new Lists();
 		mt_srand( 11 );
 		for ( $i = 0; $i < 200; $i++ ) {
 			$ip = mt_rand( 1, 223 ) . '.' . mt_rand( 0, 255 ) . '.' . mt_rand( 0, 255 ) . '.' . mt_rand( 0, 255 );
-			$this->assertSame( $this->scan( $data, $ip ), $lists->list_of( $ip ), $ip );
+			$this->assertSame( $this->scan( $data, $ip ), $lists->lists_of( $ip ), $ip );
 		}
-		$this->assertSame( 'googlebot', $lists->list_of( '::ffff:66.249.66.1' ), 'IPv4 written as IPv6.' );
+		$this->assertSame( array( 'googlebot' ), $lists->lists_of( '::ffff:66.249.66.1' ), 'IPv4 written as IPv6.' );
 		foreach ( array( '', 'abc', '1.2.3', '::', '999.1.1.1' ) as $bad ) {
-			$this->assertSame( '', $lists->list_of( $bad ) );
+			$this->assertSame( array(), $lists->lists_of( $bad ) );
 		}
 	}
 
-	public function test_list_of_gives_the_first_list_when_two_lists_hold_an_address(): void {
+	public function test_all_lists_that_hold_an_address(): void {
 		$data = $this->file_data();
 		$data['lists']['anthropic'] = array( '198.51.100.0/24', '10.0.0.0/8' );
 		$lists = new Lists( $this->shipped( $data ) );
-		// 'anthropic' comes before 'gptbot' in the catalog, so it wins where both hold the address.
-		$this->assertSame( 'anthropic', $this->scan( $data, '198.51.100.3' ) );
-		$this->assertSame( 'anthropic', $lists->list_of( '198.51.100.3' ) );
-		$this->assertSame( 'anthropic', $lists->list_of( '198.51.100.200' ) );
-		$this->assertSame( 'anthropic', $lists->list_of( '10.1.2.3' ) );
+		$this->assertSame( array( 'anthropic', 'gptbot' ), $this->scan( $data, '198.51.100.3' ) );
+		$this->assertSame( array( 'anthropic', 'gptbot' ), $lists->lists_of( '198.51.100.3' ), 'Two companies, in the order of the catalog.' );
+		$this->assertSame( array( 'anthropic' ), $lists->lists_of( '198.51.100.200' ) );
+		$this->assertSame( array( 'anthropic' ), $lists->lists_of( '10.1.2.3' ) );
 	}
 
-	public function test_the_index_is_built_on_the_first_list_of_and_never_by_confirms(): void {
+	// OpenAI publishes a part of the ranges of GPTBot for OAI-SearchBot too.
+	public function test_the_shipped_lists_have_an_address_of_two_bots_of_openai(): void {
+		$data   = json_decode( (string) file_get_contents( dirname( __DIR__, 3 ) . '/data/bot-lists.json' ), true );
+		$shared = array_values( array_intersect( $data['lists']['gptbot'], $data['lists']['oai-searchbot'] ) );
+		$this->assertNotSame( array(), $shared, 'When this fails, OpenAI has separated the ranges.' );
+		$this->assertSame( array( 'oai-searchbot', 'gptbot' ), ( new Lists() )->lists_of( explode( '/', $shared[0] )[0] ) );
+	}
+
+	public function test_5000_unknown_addresses_are_quick(): void {
+		$lists = new Lists();
+		$start = microtime( true );
+		for ( $i = 0; $i < 5000; $i++ ) {
+			$lists->lists_of( '203.0.' . ( $i >> 8 ) . '.' . ( $i & 255 ) );
+		}
+		$this->assertLessThan( 1.5, microtime( true ) - $start, 'About 0.1 to 0.2 seconds on a normal server.' );
+	}
+
+	public function test_the_index_is_built_on_the_first_lists_of_and_never_by_confirms(): void {
 		$lists = new Lists( $this->shipped( $this->file_data() ) );
 		$ref   = new \ReflectionProperty( Lists::class, 'index' );
 		if ( PHP_VERSION_ID < 80100 ) {
@@ -523,26 +543,26 @@ class ListsTest extends TestCase {
 		}
 		$lists->confirms( 'GPTBot', '198.51.100.1' );
 		$this->assertNull( $ref->getValue( $lists ), 'confirms() builds no index: the recorder must not pay for it.' );
-		$lists->list_of( '198.51.100.1' );
+		$lists->lists_of( '198.51.100.1' );
 		$this->assertNotNull( $ref->getValue( $lists ) );
 	}
 
 	public function test_a_new_download_replaces_the_index(): void {
 		$lists = new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) );
-		$this->assertSame( 'gptbot', $lists->list_of( '198.51.100.1' ) );
+		$this->assertSame( array( 'gptbot' ), $lists->lists_of( '198.51.100.1' ) );
 		$new = $this->file_data( gmdate( 'Y-m-d' ) );
 		$new['lists']['gptbot'] = array( '203.0.113.0/29' );
 		Functions\when( 'wp_remote_get' )->justReturn( $this->response( $new ) );
 		$this->assertTrue( $lists->refresh() );
-		$this->assertSame( 'gptbot', $lists->list_of( '203.0.113.1' ) );
-		$this->assertSame( '', $lists->list_of( '198.51.100.1' ) );
+		$this->assertSame( array( 'gptbot' ), $lists->lists_of( '203.0.113.1' ) );
+		$this->assertSame( array(), $lists->lists_of( '198.51.100.1' ) );
 	}
 
 	public function test_the_recorder_files_never_use_the_index(): void {
-		// start.php loads its files by name and has no IpIndex in its list: the recorder must not call list_of().
+		// start.php loads its files by name and has no IpIndex in its list: the recorder must not call lists_of().
 		foreach ( array( 'start.php', 'Recorder.php', 'Culprit.php', 'VisitStore.php', 'VisitorAddress.php' ) as $file ) {
 			$source = (string) file_get_contents( dirname( __DIR__, 3 ) . '/src/Bots/' . $file );
-			$this->assertStringNotContainsString( 'list_of', $source, $file );
+			$this->assertStringNotContainsString( 'lists_of', $source, $file );
 			$this->assertStringNotContainsString( 'IpIndex', $source, $file );
 		}
 	}

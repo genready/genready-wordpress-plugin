@@ -364,6 +364,13 @@ class LogsTest extends TestCase {
 		$this->assertStringNotContainsString( 'stacktrace', implode( ' ', $this->db->statements ) );
 	}
 
+	public function test_an_address_of_two_bots_gives_both_lists(): void {
+		$this->db->oldest   = (string) ( self::NOW - 86400 );
+		$shared             = array_values( array_intersect( $this->data['lists']['gptbot'], $this->data['lists']['oai-searchbot'] ) );
+		$this->db->log_rows = array( $this->aios_row( explode( '/', $shared[0] )[0], 'Blocked user agents' ) );
+		$this->assertSame( array( 'oai-searchbot+gptbot' ), array_column( $this->aios()->read( $this->since() )['rows'], 'list' ) );
+	}
+
 	// They guard the login page, xmlrpc.php, comments and forms. No bot loses a page by them.
 	public function test_a_rule_that_blocks_no_page_is_no_refusal(): void {
 		$this->db->oldest   = (string) ( self::NOW - 86400 );
