@@ -77,4 +77,43 @@ class CachesTest extends TestCase {
 		$this->assertSame( array( 'WP Rocket', 'LiteSpeed Cache' ), ( new Caches() )->detected() );
 		$this->assertSame( array(), $GLOBALS['genready_purged'] );
 	}
+
+	/** The variables that the prepended file of CloudPanel leaves behind, and whether the cache is on for sure. */
+	public function cloudpanel_cases(): array {
+		return array(
+			'on'                => array( true, true, 604800, true ),
+			'off'               => array( true, false, 604800, false ),
+			'keeps nothing'     => array( true, true, 0, false ),
+			'no settings file'  => array( false, null, null, false ),
+			'no object'         => array( false, true, 604800, false ),
+			'text, not a bool'  => array( true, '1', 604800, false ),
+			'lifetime of a type we do not know' => array( true, true, array( 5 ), false ),
+		);
+	}
+
+	/**
+	 * @dataProvider cloudpanel_cases
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_the_varnish_cache_of_cloudpanel_is_named_only_when_it_is_on( bool $has_object, $enabled, $lifetime, bool $is_on ): void {
+		require dirname( __DIR__ ) . '/fixtures/cloudpanel-stub.php';
+		if ( $has_object ) {
+			$GLOBALS['clpVarnish'] = new \ClpVarnish();
+		}
+		$GLOBALS['varnishEnabled']       = $enabled;
+		$GLOBALS['varnishCacheLifetime'] = $lifetime;
+		$this->assertSame( $is_on ? array( 'CloudPanel Varnish Cache' ) : array(), ( new Caches() )->detected() );
+		$this->assertSame( array(), ( new Caches() )->purge_all(), 'We only name it.' );
+		$this->assertSame( array(), ( new Caches() )->purge_url( 'https://example.com/', 5 ) );
+	}
+
+	public function test_an_object_of_another_class_is_not_the_cache_of_cloudpanel(): void {
+		$GLOBALS['clpVarnish']           = new \stdClass();
+		$GLOBALS['varnishEnabled']       = true;
+		$GLOBALS['varnishCacheLifetime'] = 604800;
+		$found                           = ( new Caches() )->detected();
+		unset( $GLOBALS['clpVarnish'], $GLOBALS['varnishEnabled'], $GLOBALS['varnishCacheLifetime'] );
+		$this->assertSame( array(), $found );
+	}
 }

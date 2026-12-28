@@ -118,8 +118,8 @@ class TextsTest extends TestCase {
 	}
 
 	public function test_an_unknown_early_tool_shows_its_file_name(): void {
-		$gap = Texts::gaps( $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'slug' => '', 'name' => '', 'file' => 'guard.php', 'log_read' => false ) ) ) ) ) );
-		$this->assertStringContainsString( 'A firewall or another tool runs before WordPress (file guard.php)', $gap[0] );
+		$gap = Texts::gaps( $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'slug' => '', 'name' => '', 'file' => '.tools/guard.php', 'log_read' => false ) ) ) ) ) );
+		$this->assertStringContainsString( 'A firewall or another tool runs before WordPress (file .tools/guard.php)', $gap[0] );
 	}
 
 	public function test_early_jetpack_is_no_gap(): void {

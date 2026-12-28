@@ -45,14 +45,33 @@ class Caches {
 	}
 
 	/**
-	 * The caches that are present. Nothing is purged.
+	 * The caches that are present, and the Varnish cache of CloudPanel, which we never purge. Nothing is purged.
 	 *
 	 * @return string[] Names.
 	 */
 	public function detected(): array {
-		return $this->run(
+		$names = $this->run(
 			function (): void {} // The same detection as for a purge, and no purge.
 		);
+		if ( self::has_cloudpanel_varnish() ) {
+			$names[] = 'CloudPanel Varnish Cache';
+		}
+		return $names;
+	}
+
+	/**
+	 * Whether the Varnish cache of the hosting panel CloudPanel is on for this site. The panel puts the file
+	 * .varnish-cache/controller.php before each site (auto_prepend_file). That file reads its settings and leaves
+	 * them in global variables. We read only these variables: no file, and no call of its code. Without them, or
+	 * with values that we do not know, we cannot tell, and the answer is no.
+	 *
+	 * Source (read 2026-12-28): .varnish-cache/controller.php, version 0.0.1.
+	 */
+	private static function has_cloudpanel_varnish(): bool {
+		$lifetime = $GLOBALS['varnishCacheLifetime'] ?? 0;
+		return ( $GLOBALS['clpVarnish'] ?? null ) instanceof \ClpVarnish
+			&& true === ( $GLOBALS['varnishEnabled'] ?? null )
+			&& is_int( $lifetime ) && $lifetime > 0;
 	}
 
 	/**

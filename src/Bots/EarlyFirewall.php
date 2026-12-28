@@ -30,7 +30,9 @@ defined( 'ABSPATH' ) || exit;
  * Composer or of a configuration would be false on most sites. A known firewall is still found
  * there.
  *
- * The result holds no path: a file name, never the folder.
+ * The result holds no path. For an unknown tool it holds the last folder and the file name, because
+ * a file name alone helps neither the owner nor the host. A folder that can be the name of a user is
+ * left out (see shown()).
  */
 class EarlyFirewall {
 	/** File name => plugin folder. The file can be in any folder: the name is specific. */
@@ -81,6 +83,16 @@ class EarlyFirewall {
 	/** The configuration of WordPress: wp-config.php, and wp-config-local.php of a site with several. */
 	const CONFIG = '/^wp-config(?:-[A-Za-z0-9._-]+)?\.php$/D';
 
+	/**
+	 * Last two parts of the path of a file that runs before WordPress and refuses nobody. The hosting panel CloudPanel
+	 * puts this one before each site (auto_prepend_file). It only sets the headers for the Varnish cache of the panel,
+	 * see Caches::detected().
+	 */
+	const HARMLESS = array( '.varnish-cache/controller.php' );
+
+	/** Folders that hold the home folders of users. Their children are names of users. */
+	const HOMES = '/^(?:home\d*|users|vhosts)$/iD';
+
 	/** How many folders above WordPress a Composer project can start (Bedrock: web/wp is two folders below). */
 	const PROJECT_LEVELS = 3;
 
@@ -96,7 +108,8 @@ class EarlyFirewall {
 	 * @param string[] $included    get_included_files().
 	 * @param string   $abspath     ABSPATH.
 	 * @param string   $plugins_dir The plugin folder (WP_PLUGIN_DIR).
-	 * @return array[]|null array( 'slug' => string, 'file' => string ) each. An unknown tool has slug ''.
+	 * @return array[]|null array( 'slug' => string, 'file' => string ) each. An unknown tool has slug '', and its
+	 *                      file is shown with the last folder.
 	 *                      Null when wp-settings.php of the WordPress folder is not in the list: then we
 	 *                      cannot tell which files came before it.
 	 */
@@ -118,7 +131,7 @@ class EarlyFirewall {
 			$slug = $this->known( $path, $where );
 			if ( null === $slug ) {
 				if ( ! $this->is_ignored( $path, $where ) ) {
-					$this->add_unknown( $tools, $roots, $path, $file, $where );
+					$this->add_unknown( $tools, $roots, $path, self::shown( $item[2], $file, $where['root'] ), $where );
 				}
 				continue;
 			}
@@ -141,7 +154,7 @@ class EarlyFirewall {
 	}
 
 	/**
-	 * The files that came before wp-settings.php, as normalised path and file name.
+	 * The files that came before wp-settings.php, as normalised path, file name and last folder.
 	 *
 	 * @param array    $included Files.
 	 * @param string[] $roots    The spellings of the WordPress folder.
@@ -157,7 +170,8 @@ class EarlyFirewall {
 			if ( 'wp-settings.php' === self::relative( $path, $roots ) ) {
 				return $items;
 			}
-			$items[] = array( $path, basename( str_replace( '\\', '/', $file ) ) );
+			$file    = str_replace( '\\', '/', $file );
+			$items[] = array( $path, basename( $file ), dirname( $file ) );
 		}
 		return null;
 	}
@@ -174,8 +188,8 @@ class EarlyFirewall {
 
 	/**
 	 * Whether a file belongs to a normal start: a file of WordPress, wp-config*.php, Composer, or
-	 * the headers file of Really Simple Security (it sets headers and refuses nobody). A file in a
-	 * plugin folder is never left out.
+	 * a file that only sets headers and refuses nobody (Really Simple Security, HARMLESS). A file in
+	 * a plugin folder is never left out.
 	 *
 	 * @param string $path  Normalised path.
 	 * @param array  $where The folders (with the projects of Composer).
@@ -185,6 +199,9 @@ class EarlyFirewall {
 			return false;
 		}
 		if ( 'advanced-headers.php' === self::relative( $path, $where['content'] ) ) {
+			return true;
+		}
+		if ( in_array( self::last_two( $path ), self::HARMLESS, true ) ) {
 			return true;
 		}
 		$rel = self::relative( $path, $where['root'] );
@@ -262,8 +279,34 @@ class EarlyFirewall {
 				return $slug;
 			}
 		}
-		$parts = array_slice( explode( '/', $path ), -2 );
-		return self::NESTED_LOADERS[ implode( '/', $parts ) ] ?? self::LOADERS[ end( $parts ) ] ?? null;
+		return self::NESTED_LOADERS[ self::last_two( $path ) ] ?? self::LOADERS[ basename( $path ) ] ?? null;
+	}
+
+	/**
+	 * The last folder and the file name of a path.
+	 *
+	 * @param string $path Normalised path.
+	 */
+	private static function last_two( string $path ): string {
+		return implode( '/', array_slice( explode( '/', $path ), -2 ) );
+	}
+
+	/**
+	 * What the tab shows for a file that we do not know: the last folder and the file name. The file name stands
+	 * alone when the folder is the WordPress folder, a home folder, or has the name of any folder on the way to
+	 * WordPress. That name can be the name of a user.
+	 *
+	 * @param string   $folder Folder of the file, with / as the separator.
+	 * @param string   $file   File name.
+	 * @param string[] $roots  The spellings of the WordPress folder.
+	 */
+	private static function shown( string $folder, string $file, array $roots ): string {
+		$name  = basename( $folder );
+		$names = explode( '/', strtolower( implode( '/', $roots ) ) );
+		if ( in_array( $name, array( '', '.', '..', 'root' ), true ) || false !== strpos( $name, ':' ) || in_array( strtolower( $name ), $names, true ) ) {
+			return $file;
+		}
+		return 1 === preg_match( self::HOMES, basename( dirname( $folder ) ) ) ? $file : $name . '/' . $file;
 	}
 
 	/**
@@ -284,7 +327,7 @@ class EarlyFirewall {
 	 * @param array  $tools Tools by key (by reference).
 	 * @param array  $roots Folders of the tools that we do not know (by reference).
 	 * @param string $path  Normalised path.
-	 * @param string $file  File name.
+	 * @param string $file  What the tab shows for the file.
 	 * @param array  $where The folders.
 	 */
 	private function add_unknown( array &$tools, array &$roots, string $path, string $file, array $where ): void {

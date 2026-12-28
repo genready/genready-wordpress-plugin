@@ -121,7 +121,7 @@ class EarlyFirewallTest extends TestCase {
 			'/var/www/site/wflogs.php',
 		);
 		$found = $this->find( $this->request( $early ) );
-		$this->assertSame( array( 'wordfence-waf.php', 'rules.php', 'rules.php', 'rules.php', 'rules.php', 'settings.php', 'wflogs.php' ), array_column( $found, 'file' ) );
+		$this->assertSame( array( 'wordfence-waf.php', 'wp-content/rules.php', 'uploads/rules.php', 'tool/rules.php', 'wflogs-old/rules.php', 'firewall-rules/settings.php', 'wflogs.php' ), array_column( $found, 'file' ) );
 		$this->assertSame( array( 'wordfence', '', '', '', '', '', '' ), $this->slugs( $found ) );
 	}
 
@@ -156,10 +156,60 @@ class EarlyFirewallTest extends TestCase {
 		$this->assertSame( array(), $this->find( $this->request( array( '/var/www/site/wp-content/advanced-headers.php' ) ) ) );
 	}
 
-	public function test_an_unknown_file_gives_its_name_and_no_path(): void {
+	public function test_an_unknown_file_gives_its_last_folder_and_never_the_path(): void {
 		$found = $this->find( $this->request( array( '/opt/security/prepend.php' ) ) );
-		$this->assertSame( array( array( 'slug' => '', 'file' => 'prepend.php' ) ), $found );
-		$this->assertStringNotContainsString( '/opt', (string) json_encode( $found ) );
+		$this->assertSame( array( array( 'slug' => '', 'file' => 'security/prepend.php' ) ), $found );
+	}
+
+	/** Path of the file, the WordPress folder, and what the tab may show. */
+	public function shown_names(): array {
+		$site = '/home/anna/htdocs/example.org/';
+		return array(
+			'hidden folder in the home'     => array( '/home/anna/.tools/guard.php', $site, '.tools/guard.php' ),
+			'home folder'                   => array( '/home/anna/guard.php', $site, 'guard.php' ),
+			'wordpress folder'              => array( '/home/anna/htdocs/example.org/guard.php', $site, 'guard.php' ),
+			'folder above wordpress'        => array( '/home/anna/htdocs/guard.php', $site, 'guard.php' ),
+			'name of the user further down' => array( '/etc/php/anna/guard.php', $site, 'guard.php' ),
+			'home of another user'          => array( '/home/bert/guard.php', $site, 'guard.php' ),
+			'second disk with homes'        => array( '/home2/bert/guard.php', $site, 'guard.php' ),
+			'home on a mac'                 => array( '/Users/bert/guard.php', $site, 'guard.php' ),
+			'home of root'                  => array( '/root/guard.php', $site, 'guard.php' ),
+			'home in windows'               => array( 'C:\\Users\\Bert\\guard.php', $site, 'guard.php' ),
+			'windows, name as it is'        => array( 'D:\\Tools\\Guard.php', $site, 'Tools/Guard.php' ),
+			'user of windows, other case'   => array( 'D:\\ANNA\\guard.php', 'C:\\Sites\\Anna\\wp\\', 'guard.php' ),
+			'top folder'                    => array( '/guard.php', $site, 'guard.php' ),
+			'top folder of a drive'         => array( 'D:\\guard.php', $site, 'guard.php' ),
+			'no folder'                     => array( 'guard.php', $site, 'guard.php' ),
+			'wp-content'                    => array( $site . 'wp-content/guard.php', $site, 'wp-content/guard.php' ),
+		);
+	}
+
+	/**
+	 * The last folder helps the owner and the host. A folder that can be the name of a user is never shown.
+	 *
+	 * @dataProvider shown_names
+	 */
+	public function test_the_last_folder_is_shown_unless_it_can_name_a_user( string $file, string $root, string $shown ): void {
+		$found = $this->find( array( $file, $root . 'wp-settings.php' ), $root, $root . 'wp-content/plugins' );
+		$this->assertSame( array( array( 'slug' => '', 'file' => $shown ) ), $found );
+	}
+
+	/** The hosting panel CloudPanel puts this file before each site. It sets headers for its page cache and refuses nobody. */
+	public function test_the_varnish_file_of_cloudpanel_is_no_firewall(): void {
+		$this->assertSame( array(), $this->find( array_merge( array( '/home/anna/.varnish-cache/controller.php' ), $this->request( array() ) ) ) );
+	}
+
+	public function test_only_the_folder_and_the_name_together_are_the_varnish_file(): void {
+		$early = array(
+			'/opt/tool/controller.php',
+			'/home/anna/.varnish-cache/other.php',
+			'/home/anna/old.varnish-cache/controller.php',
+			'/home/anna/.varnish-cache/lib/controller.php',
+			'/var/www/site/wp-content/plugins/.varnish-cache/controller.php',
+		);
+		foreach ( $early as $file ) {
+			$this->assertCount( 1, $this->find( $this->request( array( '/home/anna/.varnish-cache/controller.php', $file ) ) ), $file );
+		}
 	}
 
 	public function test_files_after_wp_settings_are_ignored(): void {
@@ -197,13 +247,13 @@ class EarlyFirewallTest extends TestCase {
 				)
 			)
 		);
-		$this->assertSame( array( 'prepend.php', 'start.php', 'boot.php' ), array_column( $found, 'file' ) );
+		$this->assertSame( array( 'tool/prepend.php', 'other/start.php', 'odd-firewall/boot.php' ), array_column( $found, 'file' ) );
 		$this->assertSame( array( '', '', '' ), $this->slugs( $found ) );
 	}
 
 	public function test_unknown_files_in_a_shared_folder_are_not_one_tool(): void {
 		$found = $this->find( $this->request( array( '/var/www/site/one.php', '/var/www/site/two.php', '/var/www/site/wp-content/three.php', '/var/www/site/wp-content/plugins/four.php' ) ) );
-		$this->assertSame( array( 'one.php', 'two.php', 'three.php', 'four.php' ), array_column( $found, 'file' ) );
+		$this->assertSame( array( 'one.php', 'two.php', 'wp-content/three.php', 'plugins/four.php' ), array_column( $found, 'file' ) );
 	}
 
 	public function jetpack_cases(): array {
@@ -265,12 +315,12 @@ class EarlyFirewallTest extends TestCase {
 			'C:/inetpub/wwwroot/site/wp-content/plugins'
 		);
 		$this->assertSame( array( 'wordfence', '' ), $this->slugs( $found ) );
-		$this->assertSame( 'prepend.php', $found[1]['file'] );
+		$this->assertSame( 'tools/prepend.php', $found[1]['file'] );
 	}
 
 	public function test_a_value_that_is_no_text_is_skipped(): void {
 		$included = $this->request( array( 123, null, '/opt/security/prepend.php' ) );
-		$this->assertSame( array( 'prepend.php' ), array_column( $this->find( $included ), 'file' ) );
+		$this->assertSame( array( 'security/prepend.php' ), array_column( $this->find( $included ), 'file' ) );
 	}
 
 	public function test_wordpress_in_its_own_folder_has_no_unknown_tool(): void {
@@ -346,7 +396,7 @@ class EarlyFirewallTest extends TestCase {
 			)
 		);
 		$this->assertSame( array( 'wordfence', 'all-in-one-wp-security-and-firewall', '' ), $this->slugs( $found ) );
-		$this->assertSame( 'boot.php', $found[2]['file'] );
+		$this->assertSame( 'odd-firewall/boot.php', $found[2]['file'] );
 	}
 
 	public function test_a_vendor_or_config_folder_without_composer_is_no_exception(): void {
@@ -358,7 +408,7 @@ class EarlyFirewallTest extends TestCase {
 				'/srv/bedrock/web/wp/wp-settings.php',
 			)
 		);
-		$this->assertSame( array( 'application.php', 'file.php' ), array_column( $found, 'file' ) );
+		$this->assertSame( array( 'config/application.php', 'other/file.php' ), array_column( $found, 'file' ) );
 	}
 
 	public function test_composer_beside_wordpress_or_one_folder_above_is_found_too(): void {
@@ -386,6 +436,6 @@ class EarlyFirewallTest extends TestCase {
 
 	public function test_a_file_of_another_folder_next_to_composer_is_not_hidden(): void {
 		$found = $this->find( $this->request( array( '/var/www/site/vendor/autoload.php', '/var/www/site/lib/prepend.php', '/var/www/site/vendorish/x.php' ) ) );
-		$this->assertSame( array( 'prepend.php', 'x.php' ), array_column( $found, 'file' ) );
+		$this->assertSame( array( 'lib/prepend.php', 'vendorish/x.php' ), array_column( $found, 'file' ) );
 	}
 }
