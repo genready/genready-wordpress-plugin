@@ -64,6 +64,16 @@ class VisitStoreTest extends TestCase {
 		$this->assertCount( 2, $this->db->statements, 'One count, then one insert. No delete.' );
 	}
 
+	public function test_exists_only_looks(): void {
+		$this->assertTrue( $this->store->exists() );
+		$this->db->table_exists = false;
+		$this->assertFalse( $this->store->exists() );
+		$this->assertCount( 2, $this->db->statements );
+		$this->assertCount( 2, $this->db->starting( 'SHOW TABLES' ) );
+		unset( $GLOBALS['wpdb'] );
+		$this->assertFalse( $this->store->exists() );
+	}
+
 	public function test_the_day_is_utc(): void {
 		$now = strtotime( '2026-12-28T00:30:00+02:00' );
 		$this->store->add( $this->visit(), $now );

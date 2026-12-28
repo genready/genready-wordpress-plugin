@@ -70,9 +70,17 @@ final class VisitStore {
 	PRIMARY KEY  (day,bot,confirmed,outcome,status,blocked_by,path_hash)
 ) {$db->get_charset_collate()};";
 				dbDelta( $sql );
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- check of the table that dbDelta made.
-				// MySQL on a case-insensitive file system can return another case than the prefix.
-				return 0 === strcasecmp( (string) $db->get_var( $db->prepare( 'SHOW TABLES LIKE %s', $db->esc_like( $table ) ) ), $table );
+				return $this->has_table( $db );
+			},
+			false
+		);
+	}
+
+	/** Whether the table is there. One query, and nothing changes. */
+	public function exists(): bool {
+		return true === $this->guarded(
+			function ( $db ) {
+				return $this->has_table( $db );
 			},
 			false
 		);
@@ -252,6 +260,18 @@ final class VisitStore {
 		$table = $this->table( $db );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name is the prefix and a constant.
 		$db->query( $db->prepare( "DELETE FROM {$table} WHERE day < %s", gmdate( 'Y-m-d', $now - self::KEEP_DAYS * 86400 ) ) );
+	}
+
+	/**
+	 * Look for the table.
+	 *
+	 * @param object $db The $wpdb.
+	 */
+	private function has_table( $db ): bool {
+		$table = $this->table( $db );
+		// MySQL on a case-insensitive file system can return another case than the prefix.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- the answer must be fresh.
+		return 0 === strcasecmp( (string) $db->get_var( $db->prepare( 'SHOW TABLES LIKE %s', $db->esc_like( $table ) ) ), $table );
 	}
 
 	/**

@@ -15,11 +15,13 @@ require_once dirname( __DIR__, 2 ) . '/fixtures/early-file-doubles.php';
 class CheckTest extends TestCase {
 	use EarlyFileSite;
 
-	/** @var array Options of the site. */
+	/** @var array The table of the options: name => value. */
 	private $options = array();
-	/** @var array Autoload value of each option that was written. */
+	/** @var array Autoload of an option: name => bool. An option without an entry is autoloaded. */
 	private $autoload = array();
-	/** @var bool False: update_option() fails. */
+	/** @var array|null The autoloaded options that WordPress has in memory. Null: read them from the table. */
+	private $loaded = null;
+	/** @var bool False: update_option() and delete_option() fail. */
 	private $options_writable = true;
 	/** @var array[] Planned events: array( time, recurrence, hook, args ). */
 	private $events = array();
@@ -36,26 +38,14 @@ class CheckTest extends TestCase {
 		parent::setUp();
 		Monkey\setUp();
 		$this->make_site();
-		$this->db = new RecordingWpdb();
+		$this->db = $this->make_db();
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- test double for $wpdb.
 		$GLOBALS['wpdb'] = $this->db;
 		Monkey\Functions\when( '__' )->returnArg( 1 );
 		Monkey\Functions\when( 'is_multisite' )->alias( function () { return $this->multisite; } );
 		Monkey\Functions\when( 'wp_doing_ajax' )->alias( function () { return $this->ajax; } );
 		Monkey\Functions\when( 'dbDelta' )->alias( function () { $this->log[] = 'table'; return array(); } );
-		Monkey\Functions\when( 'get_option' )->alias( function ( $name, $default = false ) { return $this->options[ $name ] ?? $default; } );
-		Monkey\Functions\when( 'update_option' )->alias(
-			function ( $name, $value, $autoload = null ) {
-				if ( ! $this->options_writable || ( $this->options[ $name ] ?? null ) === $value ) {
-					return false;
-				}
-				$this->log[]             = 'option';
-				$this->options[ $name ]  = $value;
-				$this->autoload[ $name ] = $autoload;
-				return true;
-			}
-		);
-		Monkey\Functions\when( 'delete_option' )->alias( function ( $name ) { unset( $this->options[ $name ] ); return true; } );
+		$this->make_options();
 		Monkey\Functions\when( 'wp_schedule_event' )->alias(
 			function ( $time, $recurrence, $hook, $args = array() ) {
 				$this->log[]    = 'event';
@@ -86,6 +76,94 @@ class CheckTest extends TestCase {
 		$this->remove_site();
 		Monkey\tearDown();
 		parent::tearDown();
+	}
+
+	/** The options with their autoload value, as WordPress 6.5 to 7.2 handles them. */
+	private function make_options(): void {
+		Monkey\Functions\when( 'wp_load_alloptions' )->alias(
+			function () {
+				if ( null === $this->loaded ) {
+					$this->loaded = array_filter( $this->options, function ( $name ) { return $this->autoload[ $name ] ?? true; }, ARRAY_FILTER_USE_KEY );
+				}
+				return $this->loaded;
+			}
+		);
+		// Finds an option without autoload too. What is in memory wins over the table.
+		Monkey\Functions\when( 'get_option' )->alias( function ( $name, $default = false ) { return wp_load_alloptions()[ $name ] ?? $this->options[ $name ] ?? $default; } );
+		Monkey\Functions\when( 'update_option' )->alias(
+			function ( $name, $value, $autoload = null ) {
+				if ( ! $this->options_writable || get_option( $name ) === $value ) {
+					return false; // The same value: autoload does not change.
+				}
+				$this->log[]             = 'option';
+				$this->options[ $name ]  = $value;
+				$this->autoload[ $name ] = $autoload ?? true;
+				$this->loaded            = null;
+				return true;
+			}
+		);
+		Monkey\Functions\when( 'wp_set_option_autoload' )->alias(
+			function ( $name, $autoload ) {
+				if ( ! isset( $this->options[ $name ] ) || ( $this->autoload[ $name ] ?? true ) === $autoload ) {
+					return false; // Nothing to change: the list in memory stays, also a wrong one.
+				}
+				$this->autoload[ $name ] = $autoload;
+				$this->loaded            = null;
+				return true;
+			}
+		);
+		Monkey\Functions\when( 'wp_cache_delete' )->alias(
+			function ( $key, $group ) {
+				$this->assertSame( array( 'alloptions', 'options' ), array( $key, $group ) );
+				$this->loaded = null;
+				return true;
+			}
+		);
+		Monkey\Functions\when( 'delete_option' )->alias(
+			function ( $name ) {
+				// WordPress removes it from memory also when the table refuses.
+				unset( $this->loaded[ $name ] );
+				if ( $this->options_writable ) {
+					unset( $this->options[ $name ] );
+				}
+				return $this->options_writable;
+			}
+		);
+	}
+
+	/** A database that also answers a direct read of our option. */
+	private function make_db(): RecordingWpdb {
+		$read = function () {
+			return $this->options[ Check::OPTION ] ?? null;
+		};
+		return new class( $read ) extends RecordingWpdb {
+			/** @var string */
+			public $last_error = '';
+			/** @var string Error of the next reads of an option. */
+			public $option_error = '';
+			/** @var callable|null Runs after a read of an option. */
+			public $after_read = null;
+			/** @var callable */
+			private $read;
+
+			public function __construct( callable $read ) {
+				$this->read = $read;
+			}
+
+			public function get_var( $sql ) {
+				$this->last_error = '';
+				if ( "SELECT option_value FROM wp_options WHERE option_name = '" . Check::OPTION . "'" !== $sql ) {
+					return parent::get_var( $sql );
+				}
+				$this->statements[] = $sql;
+				$this->last_error   = $this->option_error;
+				$value              = '' === $this->option_error ? ( $this->read )() : null;
+				if ( null !== $this->after_read ) {
+					( $this->after_read )();
+				}
+				return $value;
+			}
+		};
 	}
 
 	private function check(): Check {
@@ -134,6 +212,7 @@ class CheckTest extends TestCase {
 		$this->assertSame( 'early', $check->mode() );
 		$this->assertSame( array( Check::OPTION => '1' ), $this->options );
 		$this->assertSame( array( Check::OPTION => true ), $this->autoload );
+		$this->assertSame( '', $check->problem() );
 		$this->assertCount( 1, $this->events );
 		$this->assertEqualsWithDelta( time(), $this->events[0][0], 5, 'The first run is now.' );
 		$this->assertSame( array( 'weekly', Check::EVENT ), array( $this->events[0][1], $this->events[0][2] ) );
@@ -202,7 +281,22 @@ class CheckTest extends TestCase {
 		$this->assertSame( $kept, $this->options );
 		$this->assertSame( array(), $this->events );
 		$this->assertSame( 'missing', $this->early()->state() );
-		$this->assertSame( array( 'DROP TABLE IF EXISTS wp_genready_bot_visits' ), $this->db->statements );
+		$this->assertSame( array( 'DROP TABLE IF EXISTS wp_genready_bot_visits' ), $this->db->starting( 'DROP' ) );
+	}
+
+	public function test_turn_off_keeps_the_counts_when_the_option_stays(): void {
+		$check                  = $this->turned_on();
+		$this->options_writable = false;
+		$check->turn_off();
+		$this->assertSame( array( Check::OPTION => '1' ), $this->options );
+		$this->assertSame( array(), $this->db->starting( 'DROP' ) );
+	}
+
+	public function test_turn_off_keeps_the_counts_when_the_database_does_not_answer(): void {
+		$check                  = $this->turned_on();
+		$this->db->option_error = 'server has gone away';
+		$check->turn_off();
+		$this->assertSame( array(), $this->db->starting( 'DROP' ) );
 	}
 
 	public function test_deactivate_keeps_counts_and_option(): void {
@@ -270,6 +364,85 @@ class CheckTest extends TestCase {
 		$this->assertCount( 1, $this->events );
 	}
 
+	/** The option is there, but an option optimizer took it out of the autoloaded ones. */
+	private function without_autoload(): Check {
+		$check                             = $this->turned_on();
+		$this->autoload[ Check::OPTION ] = false;
+		$this->loaded                      = null;
+		$this->assertTrue( $check->is_on() );
+		$this->assertSame( 'not_started', $check->problem() );
+		$this->db->statements = array();
+		return $check;
+	}
+
+	/** @dataProvider repairs */
+	public function test_an_option_without_autoload_is_repaired( string $method ): void {
+		$check = $this->without_autoload();
+		$check->$method();
+		$this->assertTrue( $this->autoload[ Check::OPTION ] );
+		$this->assertSame( '1', wp_load_alloptions()[ Check::OPTION ] ?? '' );
+		$this->assertSame( '', $check->problem() );
+	}
+
+	/** @dataProvider repairs */
+	public function test_a_list_of_options_in_memory_without_ours_is_repaired( string $method ): void {
+		// The table is right, but an object cache kept an old list.
+		$check        = $this->turned_on();
+		$this->loaded = array( 'siteurl' => 'x' );
+		$this->assertSame( 'not_started', $check->problem() );
+		$check->$method();
+		$this->assertSame( '', $check->problem() );
+	}
+
+	public function repairs(): array {
+		return array( array( 'turn_on' ), array( 'maintain' ), array( 'run_weekly' ), array( 'activate' ) );
+	}
+
+	public function test_maintain_does_not_check_the_table_for_a_missing_autoload(): void {
+		// A plugin can keep the option out for ever. Then this runs on each admin page.
+		$this->without_autoload()->maintain();
+		$this->assertSame( array( array(), array() ), array( $this->log, $this->db->statements ) );
+	}
+
+	// A lost table.
+
+	public function test_a_lost_table_is_a_problem_and_turn_on_brings_it_back(): void {
+		$check                  = $this->turned_on();
+		$this->db->table_exists = false;
+		$this->assertSame( 'no_table', $check->problem() );
+		$this->db->table_exists = true;
+		$this->assertSame( array( 'ok' => true ), $check->turn_on() );
+		$this->assertSame( '', $check->problem() );
+	}
+
+	public function test_turn_on_that_fails_while_the_check_is_on_turns_it_off(): void {
+		$check                  = $this->turned_on();
+		$this->db->table_exists = false;
+		$this->assertStringContainsString( 'so the check is not on', $check->turn_on()['error'] );
+		$this->assertFalse( $check->is_on() );
+		$this->assertNothingIsOn();
+	}
+
+	public function test_a_repair_without_a_table_tries_again_next_week_and_downloads_nothing(): void {
+		$check                  = $this->turned_on();
+		$this->events           = array();
+		$this->db->table_exists = false;
+		$check->maintain();
+		$check->maintain();
+		$this->assertSame( array( 'table', 'event' ), $this->log, 'Not on each admin page.' );
+		$check->run_weekly();
+		$this->assertNotContains( 'download', $this->log );
+		$this->assertTrue( $check->is_on() );
+	}
+
+	public function test_a_check_that_is_off_has_no_problem(): void {
+		$this->db->table_exists = false;
+		$this->assertSame( '', $this->check()->problem() );
+		$this->options   = array( Check::OPTION => '1' );
+		$this->multisite = true;
+		$this->assertSame( '', $this->check()->problem() );
+	}
+
 	public function test_maintain_does_nothing_when_off(): void {
 		$this->put_old_file();
 		$this->check()->maintain();
@@ -302,6 +475,41 @@ class CheckTest extends TestCase {
 		$this->assertSame( 'early', $check->mode() );
 		$this->assertContains( 'download', $this->log );
 		$this->assertCount( 1, $this->events );
+	}
+
+	/** @dataProvider moments */
+	public function test_the_weekly_event_cleans_up_when_the_owner_turned_the_check_off( bool $during_the_repair ): void {
+		$check = $this->turned_on();
+		wp_load_alloptions(); // The process of wp-cron read the options. Then the owner clicks "Turn off".
+		$off = function () {
+			$this->options = array();
+		};
+		if ( $during_the_repair ) {
+			$this->db->after_read = $off;
+		} else {
+			$off();
+		}
+		$check->run_weekly();
+		$this->assertNothingIsOn();
+		$this->assertCount( 1, $this->db->starting( 'DROP' ) );
+		$this->assertNotContains( 'download', $this->log );
+		$this->assertSame( $during_the_repair, in_array( 'table', $this->log, true ) );
+	}
+
+	public function moments(): array {
+		return array(
+			'before the event'  => array( false ),
+			'during the repair' => array( true ),
+		);
+	}
+
+	public function test_the_weekly_event_changes_nothing_when_the_database_does_not_answer(): void {
+		$check                  = $this->turned_on();
+		$this->db->option_error = 'server has gone away';
+		$check->run_weekly();
+		$this->assertSame( array(), $this->log );
+		$this->assertSame( array(), $this->db->starting( 'DROP' ) );
+		$this->assertSame( 'early', $check->mode() );
 	}
 
 	/** @dataProvider not_on */

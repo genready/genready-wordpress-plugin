@@ -33,6 +33,14 @@ function wp_load_alloptions() {
 	return $GLOBALS['scenario']['options'];
 }
 
+function wp_set_option_autoload() {
+	return false;
+}
+
+function wp_cache_delete() {
+	return true;
+}
+
 /** As in WordPress: an option that does not exist costs a query. */
 function get_option( $name, $default = false ) {
 	$GLOBALS['queries'] += isset( $GLOBALS['scenario']['options'][ $name ] ) ? 0 : 1;

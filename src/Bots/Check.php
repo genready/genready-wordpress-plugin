@@ -19,7 +19,7 @@ defined( 'ABSPATH' ) || exit;
  * repair, and an update of the plugin causes one repair.
  */
 class Check {
-	/** '1' while the check is on. It does not exist while the check is off. Autoloaded. */
+	/** '1' while the check is on. It does not exist while the check is off. Autoloaded: both starts read only that list. */
 	const OPTION = 'genready_bots_on';
 	/** The refusals that the owner wants. Not autoloaded. */
 	const PURPOSE = 'genready_bots_on_purpose';
@@ -89,7 +89,24 @@ class Check {
 	}
 
 	/**
-	 * Turn the check on. The table comes first: without it nothing else is made.
+	 * Why a check that is on does not count. Only for the screen: it makes a query.
+	 *
+	 * @return string '' when all is right or the check is off, 'no_table', or 'not_started' when the
+	 *                option is not in the autoloaded ones, where both starts of the recorder look.
+	 */
+	public function problem(): string {
+		if ( ! self::available() || ! $this->is_on() ) {
+			return '';
+		}
+		if ( ! $this->store->exists() ) {
+			return 'no_table';
+		}
+		return self::is_autoloaded() ? '' : 'not_started';
+	}
+
+	/**
+	 * Turn the check on. The table comes first: without it nothing else is made, and a check that
+	 * was on is turned off, because it cannot count.
 	 *
 	 * @return array array( 'ok' => true ) or array( 'error' => string ).
 	 */
@@ -98,6 +115,7 @@ class Check {
 			return array( 'error' => __( 'This check does not work on a multisite network yet.', 'genready' ) );
 		}
 		if ( ! $this->store->install() ) {
+			$this->turn_off();
 			return array( 'error' => __( 'GenReady could not create its table in your database, so the check is not on. Often the database user has no right to create tables. Ask your host to allow this, then try again.', 'genready' ) );
 		}
 		// The answer of update_option() is false too when the value was there before.
@@ -106,6 +124,7 @@ class Check {
 			$this->turn_off();
 			return array( 'error' => __( 'WordPress could not save the setting, so the check is not on. Try again. If it fails again, ask your host to check the database.', 'genready' ) );
 		}
+		$this->autoload();
 		$this->file->write(); // Without the file the check works too, in late mode.
 		$this->plan_event();
 		return array( 'ok' => true );
@@ -113,12 +132,15 @@ class Check {
 
 	/**
 	 * Turn the check off and delete the counts. The choices of the owner and the lists stay.
-	 * The option goes first, so that no other request brings the rest back.
+	 * The option goes first, so that no other request brings the rest back. When it cannot be
+	 * deleted, the check is still on, so the counts stay.
 	 */
 	public function turn_off(): void {
 		delete_option( self::OPTION );
 		$this->deactivate();
-		$this->store->drop();
+		if ( '' === $this->stored_option() ) {
+			$this->store->drop();
+		}
 	}
 
 	/**
@@ -148,31 +170,77 @@ class Check {
 	 */
 	public function maintain(): void {
 		// admin-ajax.php runs admin_init for every visitor. A page of the admin area does the work.
-		if ( wp_doing_ajax() || ! self::available() || ! $this->is_on() || $this->is_planned() ) {
+		if ( wp_doing_ajax() || ! self::available() || ! $this->is_on() ) {
 			return;
 		}
-		$this->repair();
+		if ( ! self::is_autoloaded() ) {
+			$this->autoload();
+		}
+		if ( ! $this->is_planned() ) {
+			$this->repair();
+		}
 	}
 
 	/**
 	 * Runs on the weekly event: repair what is missing and download the newest address lists.
 	 * A failed download is no error, the lists that exist stay.
+	 *
+	 * A process of wp-cron can run for minutes with the options that it read at its start. So this
+	 * reads the option from the table, before and after the repair. When the owner turned the check
+	 * off meanwhile, everything goes again. When the database does not answer, nothing changes.
 	 */
 	public function run_weekly(): void {
-		if ( ! self::available() || ! $this->is_on() ) {
+		if ( ! self::available() ) {
 			return;
 		}
-		$this->repair();
-		$this->lists->refresh();
+		$can_count = '1' === $this->stored_option() && $this->repair();
+		$stored    = $this->stored_option();
+		if ( '' === $stored ) {
+			$this->deactivate();
+			$this->store->drop();
+		} elseif ( $can_count && '1' === $stored ) {
+			$this->lists->refresh();
+		}
 	}
 
 	/**
-	 * Make the table, the file and the event right. Each part that is right stays as it is.
+	 * Make the table, the option, the file and the event right. Each part that is right stays as it
+	 * is. The event is planned without a table too: the next try is then next week, and not on
+	 * each admin page.
+	 *
+	 * @return bool False when the table is missing, so nothing can be counted.
 	 */
-	private function repair(): void {
-		$this->store->install();
+	private function repair(): bool {
+		$has_table = $this->store->install();
+		$this->autoload();
 		$this->file->write();
 		$this->plan_event();
+		return $has_table;
+	}
+
+	/**
+	 * Put the option back into the autoloaded ones. A plugin that cleans options can take it out,
+	 * and update_option() does not change that when the value is the same.
+	 */
+	private function autoload(): void {
+		wp_set_option_autoload( self::OPTION, true );
+		if ( '1' !== ( wp_load_alloptions( true )[ self::OPTION ] ?? '' ) ) {
+			wp_cache_delete( 'alloptions', 'options' ); // The table is right, but the object cache holds an old list.
+		}
+	}
+
+	/**
+	 * The option as the table holds it now, not as this process has it in memory.
+	 *
+	 * @return string|null '' when it does not exist. Null when the database gives an error.
+	 */
+	private function stored_option(): ?string {
+		global $wpdb;
+		$suppressed = $wpdb->suppress_errors( true );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- the answer must be fresh.
+		$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::OPTION ) );
+		$wpdb->suppress_errors( $suppressed );
+		return '' === $wpdb->last_error ? (string) $value : null;
 	}
 
 	/**
@@ -184,6 +252,13 @@ class Check {
 		}
 		wp_unschedule_hook( self::EVENT );
 		wp_schedule_event( time(), 'weekly', self::EVENT, array( GENREADY_VERSION ) );
+	}
+
+	/**
+	 * Whether the option is in the list of autoloaded options. The list is in memory: no query.
+	 */
+	private static function is_autoloaded(): bool {
+		return '1' === ( wp_load_alloptions()[ self::OPTION ] ?? '' );
 	}
 
 	/**
