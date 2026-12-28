@@ -193,7 +193,7 @@ site() {
 		wp core install --url="$URL" --title=Test --admin_user=admin --admin_password=password --admin_email="admin@$HOST" --skip-email --quiet || return 1
 	sudo install -o www-data -g www-data -m 644 "$HERE/site.php" "$HERE/caught.php" "$ROOT/"
 	# Not in the speed test: it measures the plugin alone.
-	[ "$SITE" = speed ] || sudo sed -i "/stop editing/i require '$ROOT/caught.php';" "$ROOT/wp-config.php"
+	[ "$SITE" = speed ] || sudo sed -i "/all, stop editing/i require '$ROOT/caught.php';" "$ROOT/wp-config.php"
 	step permalinks || return 1
 	wp plugin install /tmp/www/plugin.zip --activate --quiet || return 1
 	if [ -n "${2:-}" ]; then
@@ -753,7 +753,7 @@ speed() {
 	sudo install -m 644 "$HERE/mu-slow.php" "$HERE/mu-timed.php" "$HERE/arms.php" "$content/"
 	sudo mv "$content/mu-slow.php" "$content/mu-slow/"; sudo mv "$content/mu-timed.php" "$content/mu-timed/"
 	wp config set WP_DEBUG false --raw --quiet
-	sudo sed -i "/stop editing/i require __DIR__ . '/wp-content/arms.php';" "$ROOT/wp-config.php"
+	sudo sed -i "/all, stop editing/i require __DIR__ . '/wp-content/arms.php';" "$ROOT/wp-config.php"
 	# One worker: no two visits at the same time, and each visit has the same warm process.
 	printf 'StartServers 1\nMinSpareServers 1\nMaxSpareServers 1\nMaxRequestWorkers 1\nMaxConnectionsPerChild 0\nMaxKeepAliveRequests 0\n' | sudo tee /etc/apache2/conf-available/one-worker.conf >/dev/null
 	sudo a2enconf -q one-worker && restart || return 1

@@ -588,6 +588,7 @@ class ServerRulesTest extends TestCase {
 		file_put_contents( $dir . '/.htaccess', $big );
 		$this->assertSame( '', $rules->read( $dir . '/.htaccess' ), 'Too big: nothing is read.' );
 		file_put_contents( $dir . '/.htaccess', $line );
+		clearstatcache( true, $dir . '/.htaccess' ); // PHP 7.4 keeps the old size of a file that is written again.
 		$this->assertSame( $line, $rules->read( $dir . '/.htaccess' ) );
 		$this->assertSame( '', $rules->read( $dir . '/missing' ) );
 	}

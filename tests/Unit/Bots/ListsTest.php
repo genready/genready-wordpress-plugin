@@ -208,7 +208,9 @@ class ListsTest extends TestCase {
 		$this->assertSame( 200000, strlen( file_get_contents( $path ) ) );
 		$this->assertNotSame( array(), ( new Lists( $path ) )->cloudflare(), 'The limit itself is good.' );
 		$data['padding'] .= 'x';
-		$this->assertSame( array(), ( new Lists( $this->shipped( $data ) ) )->cloudflare() );
+		$path             = $this->shipped( $data );
+		clearstatcache( true, $path ); // PHP 7.4 keeps the old size of a file that is written again.
+		$this->assertSame( array(), ( new Lists( $path ) )->cloudflare() );
 	}
 
 	public function test_the_shipped_file_has_room_to_grow(): void {
