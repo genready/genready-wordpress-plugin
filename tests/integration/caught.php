@@ -1,6 +1,6 @@
 <?php
 /**
- * For the tests only: wp-config.php loads it. The recorder hides each of its own warnings from the site (start.php and
+ * For the tests only: wp-config.php loads it, as wp-config-caught.php. The recorder hides each of its own warnings from the site (start.php and
  * Culprit.php), so no log has them. Both call set_error_handler() inside our namespace, where PHP looks first. This
  * function notes the warning, then the handler of the plugin does its work. No line of the plugin changes.
  */

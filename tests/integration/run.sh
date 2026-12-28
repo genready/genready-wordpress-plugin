@@ -78,9 +78,9 @@ packages() {
 	sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install "${options[@]}" "${missing[@]}" >/dev/null
 }
 
-# php_ini [line...]: our settings of PHP, and these lines.
+# php_ini [line...]: our settings of PHP, and these lines. 128M is the default of PHP. The PHP 7.4 of the runner has no limit.
 php_ini() {
-	printf '%s\n' opcache.enable=1 opcache.revalidate_freq=0 display_errors=0 "disable_functions=$OFF" "$@" | sudo tee "$INI/99-test.ini" >/dev/null
+	printf '%s\n' opcache.enable=1 opcache.revalidate_freq=0 display_errors=0 memory_limit=128M "disable_functions=$OFF" "$@" | sudo tee "$INI/99-test.ini" >/dev/null
 	restart
 }
 restart() {
@@ -191,9 +191,11 @@ site() {
 		wp config set WP_DEBUG_DISPLAY false --raw --quiet &&
 		wp config set WP_DEBUG_LOG "$LOGS/php.log" --quiet &&
 		wp core install --url="$URL" --title=Test --admin_user=admin --admin_password=password --admin_email="admin@$HOST" --skip-email --quiet || return 1
-	sudo install -o www-data -g www-data -m 644 "$HERE/site.php" "$HERE/caught.php" "$ROOT/"
+	sudo install -o www-data -g www-data -m 644 "$HERE/site.php" "$ROOT/"
+	# The name is that of a part of the configuration. The tab reports any other file that runs before WordPress.
+	sudo install -o www-data -g www-data -m 644 "$HERE/caught.php" "$ROOT/wp-config-caught.php"
 	# Not in the speed test: it measures the plugin alone.
-	[ "$SITE" = speed ] || sudo sed -i "/all, stop editing/i require '$ROOT/caught.php';" "$ROOT/wp-config.php"
+	[ "$SITE" = speed ] || sudo sed -i "/all, stop editing/i require '$ROOT/wp-config-caught.php';" "$ROOT/wp-config.php"
 	step permalinks || return 1
 	wp plugin install /tmp/www/plugin.zip --activate --quiet || return 1
 	if [ -n "${2:-}" ]; then
@@ -468,11 +470,15 @@ old_site() {
 	site main $AIOS || return 1
 	check_count
 	check_no_folder
-	# The biggest lists, twice, in a page that leaves 13 MB. A lack of memory would break the page and the count.
-	local before lists=$ROOT/wp-content/plugins/genready/data/bot-lists.json; before=$(counted 'confirmed = 1')
+	# The biggest lists, twice, in a page that leaves 13 MB. A lack of memory would break the page and the count. start.php
+	# starts with 12 MB, and 1 MB of that is its reserve. So the recorder may take 11 MB.
+	local before got took lists=$ROOT/wp-content/plugins/genready/data/bot-lists.json; before=$(counted 'confirmed = 1')
 	sudo cp -p "$lists" /var/test/bot-lists.json
 	step biggest-lists 13 || return 1
-	verdict biggest-lists same "$(visits 2 Googlebot 66.249.66.1) / counted $(($(counted 'confirmed = 1') - before)) / MB free: $(sudo cat /var/test/free.txt | sort -u | sed -E 's/^1[23](\..*)?$/12 to 14/' | paste -sd' ')" '200 200 / counted 2 / MB free: 12 to 14' 'visits'
+	got="$(visits 2 Googlebot 66.249.66.1) / counted $(($(counted 'confirmed = 1') - before)) / MB free: $(sudo cat /var/test/free.txt | sort -u | sed -E 's/^1[23](\..*)?$/12 to 14/' | paste -sd' ')"
+	took=$(sudo cat /var/test/took.txt | sort -n | tail -n 1)
+	verdict biggest-lists same "$got / the recorder took up to 11 MB: $(awk -v took="$took" 'BEGIN { print (took > 0 && took <= 11) ? "yes" : "no" }')" '200 200 / counted 2 / MB free: 12 to 14 / the recorder took up to 11 MB: yes' 'visits'
+	result biggest-lists info "the recorder took ${took:-an unknown number of} MB"
 	sudo rm -f "$ROOT/wp-content/mu-plugins/test-fill.php"
 	wp option delete genready_bot_lists
 	sudo cp -p /var/test/bot-lists.json "$lists"
@@ -677,7 +683,10 @@ wordfence_log() {
 	says wordfence-log log "$got" '503 503 503 / 503 / counted 1' "$LATER > 3 times: told to come back later (error 503: service unavailable)" "$LATER > This number comes from the log of Wordfence Security. *" "${lines[@]}"
 
 	# The same block inside WordPress now: these visits are in the log of Wordfence and in our table. They count once.
+	# The early firewall reads this setting from a file, which Wordfence writes when WordPress loads. In the request that
+	# changes the setting, it can write the file too soon. So a page of a visitor comes first, as on a real site.
 	step wordfence-late || return 1
+	visits 1 browser $VISITOR >/dev/null
 	got="$(bot 2 Googlebot) / counted $(counted) / in its log $(sql "SELECT COUNT(*) FROM $HITS WHERE statusCode = 503 AND UA LIKE '%Googlebot%'")"
 	lines=("$LATER > 5 times: told to come back later (error 503: service unavailable)" "${lines[@]}")
 	says wordfence-once once "$got" '503 503 / counted 3 / in its log 6' "${lines[@]}"

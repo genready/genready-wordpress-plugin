@@ -115,7 +115,13 @@ function test_step( $step, $value ) {
 					$GLOBALS["test_fill"][] = str_repeat( "x", $limit - memory_get_usage() - ' . (int) $value . ' * 1048576 > 4194304 ? 2090000 : 4000 );
 				}
 				file_put_contents( "/var/test/free.txt", round( ( $limit - memory_get_usage() ) / 1048576, 1 ) . "\n", FILE_APPEND );
+				// The recorder has its shutdown function already. This one runs after it and sees the peak.
+				$before = memory_get_usage();
+				register_shutdown_function( static function () use ( $before ) {
+					file_put_contents( "/var/test/took.txt", round( ( memory_get_peak_usage() - $before ) / 1048576, 1 ) . "\n", FILE_APPEND );
+				} );
 			}, PHP_INT_MAX );';
+			must( wp_convert_hr_to_bytes( ini_get( 'memory_limit' ) ) > 0, 'a server with a memory limit' );
 			must( file_put_contents( WPMU_PLUGIN_DIR . '/test-fill.php', $code ), 'test-fill.php' );
 			return strlen( $text ) . ' bytes';
 
