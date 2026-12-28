@@ -87,15 +87,20 @@ class EarlyFirewall {
 	 * @param string[] $included    get_included_files().
 	 * @param string   $abspath     ABSPATH.
 	 * @param string   $plugins_dir The plugin folder (WP_PLUGIN_DIR).
-	 * @return array[] array( 'slug' => string, 'file' => string ) each. An unknown tool has slug ''.
+	 * @return array[]|null array( 'slug' => string, 'file' => string ) each. An unknown tool has slug ''.
+	 *                      Null when wp-settings.php of the WordPress folder is not in the list: then we
+	 *                      cannot tell which files came before it.
 	 */
-	public function find( array $included, string $abspath, string $plugins_dir ): array {
+	public function find( array $included, string $abspath, string $plugins_dir ): ?array {
 		$where   = $this->places( $abspath, $plugins_dir );
 		$tools   = array();
 		$roots   = array();
 		$jetpack = array();
 		$items   = $this->before_settings( $included, $where['root'] );
-		$where   = $this->with_projects( $where, array_column( $items, 0 ) );
+		if ( null === $items ) {
+			return null;
+		}
+		$where = $this->with_projects( $where, array_column( $items, 0 ) );
 		foreach ( $items as $item ) {
 			list( $path, $file ) = $item;
 			if ( $this->is_own( $path, $where ) ) {
@@ -131,9 +136,9 @@ class EarlyFirewall {
 	 *
 	 * @param array    $included Files.
 	 * @param string[] $roots    The spellings of the WordPress folder.
-	 * @return array[] Empty when wp-settings.php is not in the list.
+	 * @return array[]|null Null when wp-settings.php is not in the list.
 	 */
-	private function before_settings( array $included, array $roots ): array {
+	private function before_settings( array $included, array $roots ): ?array {
 		$items = array();
 		foreach ( $included as $file ) {
 			if ( ! is_string( $file ) ) {
@@ -145,7 +150,7 @@ class EarlyFirewall {
 			}
 			$items[] = array( $path, basename( str_replace( '\\', '/', $file ) ) );
 		}
-		return array();
+		return null;
 	}
 
 	/**

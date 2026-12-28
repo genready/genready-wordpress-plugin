@@ -8,7 +8,6 @@
 namespace GenReady\Bots;
 
 use GenReady\Bots\Logs\AllInOneSecurity;
-use GenReady\Bots\Logs\Log;
 use GenReady\Bots\Logs\Wordfence;
 use GenReady\Compat\Caches;
 
@@ -21,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Each part runs alone. When one throws, its data is empty and its name is in 'failed', because an
  * empty list also means "nothing found". The names: check, counts, early,
- * logs, wordfence_log, aios_log, lines, rules and caches.
+ * wordfence_log, aios_log, lines, rules and caches.
  *
  * The rules, the early firewalls and the logs also run while the check is off. The window is the last
  * 7 days with today, in UTC, because VisitStore writes UTC days. The logs start at the same second.
@@ -158,7 +157,8 @@ class Report {
 	 * @param int $now Unix time.
 	 * @return array available, on, mode ('early' or 'late'), problem (Check::problem()), visits (confirmed visits
 	 *               that WordPress saw), refused, training, on_purpose, clear, unread, none, no_list (labels, see
-	 *               Tally::without_line(); all empty when the check does not count), rules,
+	 *               Tally::without_line(); all empty when the check does not count), unsure (labels, see
+	 *               Tally::unsure()), server_errors (see Tally::server_errors()), rules,
 	 *               rules_readable and rules_incomplete (see RuleList), early (EarlyFirewall::find() with name, log_read, log_since (0: the
 	 *               log covers the window), log_empty and learning), proxy (slug, name, count), caches, unconfirmed,
 	 *               low_memory and failed.
@@ -175,13 +175,22 @@ class Report {
 		$totals            = $data['on'] && 'no_table' !== $data['problem'] ? $this->totals( $now, $start ) : null;
 		$tally             = new Tally( $totals ?? array() );
 
-		$data['early']       = $this->part( 'early', array( $this, 'early' ), array() );
-		$data                = $this->part(
-			'logs',
-			function () use ( $data, $tally, $start ) {
-				return $this->add_logs( $data, $tally, $start );
+		$data['early'] = $this->part( 'early', array( $this, 'early' ), array() );
+		$this->join_log(
+			'wordfence_log',
+			function ( array $data, Tally $tally ) use ( $start ) {
+				return $this->join_wordfence( $data, $tally, $start );
 			},
-			$data
+			$data,
+			$tally
+		);
+		$this->join_log(
+			'aios_log',
+			function ( array $data, Tally $tally ) use ( $start ) {
+				return $this->join_aios( $data, $tally, $start );
+			},
+			$data,
+			$tally
 		);
 		$data['visits']      = $tally->visits();
 		$data['unconfirmed'] = $tally->unconfirmed();
@@ -195,7 +204,7 @@ class Report {
 		$data                = array_merge( $data, $this->part( 'rules', array( new RuleList( $this->rules, $this->site['abspath'], $this->site['software'] ), 'data' ), array() ) );
 		$data['caches']      = $this->part( 'caches', array( $this->caches, 'detected' ), array() );
 		$data['low_memory']  = $this->site['memory'] > 0 && $this->site['memory'] <= self::LOW_MEMORY;
-		$data['failed']      = array_values( array_unique( $this->failed ) );
+		$data['failed']      = $this->failed;
 		return $data;
 	}
 
@@ -216,6 +225,8 @@ class Report {
 			'unread'           => array(),
 			'none'             => array(),
 			'no_list'          => array(),
+			'unsure'           => array(),
+			'server_errors'    => array(),
 			'rules'            => array(),
 			'rules_readable'   => true,
 			'rules_incomplete' => false,
@@ -269,8 +280,7 @@ class Report {
 			function () use ( $now, $start ) {
 				$this->store->delete_old( $now );
 				$rows = $this->store->totals( gmdate( 'Y-m-d', $start ) );
-				// A failed statement gives an empty list too. That is not a site without visits.
-				if ( ! $rows && Database::failed( $GLOBALS['wpdb'] ?? null ) ) {
+				if ( null === $rows ) {
 					throw new \RuntimeException( 'The counts cannot be read.' );
 				}
 				return $rows;
@@ -286,12 +296,12 @@ class Report {
 	 * @throws \RuntimeException When the list of files does not show the start of WordPress.
 	 */
 	private function early(): array {
-		$included = $this->site['included'];
-		if ( ! in_array( 'wp-settings.php', array_map( 'basename', $included ), true ) ) {
+		$found = $this->firewall->find( $this->site['included'], $this->site['abspath'], $this->site['plugins_dir'] );
+		if ( null === $found ) {
 			throw new \RuntimeException( 'wp-settings.php is not in the list.' );
 		}
 		$tools = array();
-		foreach ( $this->firewall->find( $included, $this->site['abspath'], $this->site['plugins_dir'] ) as $tool ) {
+		foreach ( $found as $tool ) {
 			$tools[] = array(
 				'slug'      => $tool['slug'],
 				'file'      => $tool['file'],
@@ -306,71 +316,93 @@ class Report {
 	}
 
 	/**
-	 * Read the logs and join them with the counts.
+	 * Read the log of a plugin and join it with the counts. When something throws, nothing of this log
+	 * stays in the result: a half join would give false numbers.
+	 *
+	 * @param string   $name  Name for 'failed'.
+	 * @param callable $join  Gets the data and a copy of the tally, and gives the data back.
+	 * @param array    $data  Data of the screen, changed.
+	 * @param Tally    $tally Counts, replaced by the copy.
+	 */
+	private function join_log( string $name, callable $join, array &$data, Tally &$tally ): void {
+		$copy   = clone $tally;
+		$joined = $this->part(
+			$name,
+			function () use ( $join, $data, $copy ) {
+				return $join( $data, $copy );
+			},
+			null
+		);
+		if ( null !== $joined ) {
+			$data  = $joined;
+			$tally = $copy;
+		}
+	}
+
+	/**
+	 * Join the log of Wordfence. Only when it runs early: else the recorder sees all its refusals.
 	 *
 	 * @param array $data  Data of the screen.
-	 * @param Tally $tally The counts, changed.
+	 * @param Tally $tally Counts, changed.
 	 * @param int   $start Start of the window.
 	 */
-	private function add_logs( array $data, Tally $tally, int $start ): array {
-		$places = array_flip( array_column( $data['early'], 'slug' ) );
-		if ( isset( $places[ self::WORDFENCE ] ) ) {
-			$place = $places[ self::WORDFENCE ];
-
-			// In learning mode Wordfence logs no early refusal, so its log would show too few.
-			$learning = $this->part( 'wordfence_log', array( $this->wordfence, 'learning' ), false );
-			$log      = $learning ? null : $this->log( 'wordfence_log', $this->wordfence, $start );
-
-			$data['early'][ $place ]['learning'] = $learning;
-			$data['early'][ $place ]             = self::with_log( $data['early'][ $place ], $log, $start );
-			if ( null !== $log ) {
-				$tally->join_wordfence( self::WORDFENCE, $log['rows'] );
-				$data['proxy'] = $this->with_proxy( $data['proxy'], self::WORDFENCE, $log );
-			}
+	private function join_wordfence( array $data, Tally $tally, int $start ): array {
+		$place = array_search( self::WORDFENCE, array_column( $data['early'], 'slug' ), true );
+		if ( false === $place ) {
+			return $data;
 		}
-		$is_early = isset( $places[ self::AIOS ] );
-		if ( $is_early || $tally->names( self::AIOS ) ) {
-			$log = $this->log( 'aios_log', $this->aios, $start );
-			if ( $is_early ) {
-				$data['early'][ $places[ self::AIOS ] ] = self::with_log( $data['early'][ $places[ self::AIOS ] ], $log, $start );
-			}
-			if ( null !== $log ) {
-				$tally->join_aios( self::AIOS, $log['rows'], $is_early );
-				$data['proxy'] = $this->with_proxy( $data['proxy'], self::AIOS, $log );
-			}
+		// In learning mode Wordfence logs no early refusal, so its log would show too few.
+		if ( $this->wordfence->learning() ) {
+			$data['early'][ $place ]['learning'] = true;
+			return $data;
 		}
+		$log = $this->wordfence->read( $start );
+		if ( null === $log ) {
+			return $data; // The key log_read stays false.
+		}
+		$tally->join_wordfence( self::WORDFENCE, $log['rows'] );
+		$data['early'][ $place ] = self::with_log( $data['early'][ $place ], $log, $start );
+		$data['proxy']           = $this->with_proxy( $data['proxy'], self::WORDFENCE, $log );
 		return $data;
 	}
 
 	/**
-	 * Read a log.
+	 * Join the log of All In One Security: when it runs early, or when a counted refusal names it.
 	 *
-	 * @param string $name  Name for 'failed'.
-	 * @param Log    $log   Reader.
-	 * @param int    $start Start of the window.
-	 * @return array|null Null when it cannot be read.
+	 * @param array $data  Data of the screen.
+	 * @param Tally $tally Counts, changed.
+	 * @param int   $start Start of the window.
+	 * @throws \RuntimeException When the log cannot be read and no early firewall can say so.
 	 */
-	private function log( string $name, Log $log, int $start ): ?array {
-		return $this->part(
-			$name,
-			function () use ( $log, $start ) {
-				return $log->read( $start );
-			},
-			null
-		);
+	private function join_aios( array $data, Tally $tally, int $start ): array {
+		$place    = array_search( self::AIOS, array_column( $data['early'], 'slug' ), true );
+		$is_early = false !== $place;
+		if ( ! $is_early && ! $tally->names( self::AIOS ) ) {
+			return $data;
+		}
+		$log = $this->aios->read( $start );
+		if ( null === $log ) {
+			if ( ! $is_early ) {
+				throw new \RuntimeException( 'The log cannot be read.' );
+			}
+			return $data; // The key log_read stays false.
+		}
+		$tally->join_aios( self::AIOS, $log['rows'], $log['oldest'], $is_early );
+		if ( $is_early ) {
+			$data['early'][ $place ] = self::with_log( $data['early'][ $place ], $log, $start );
+		}
+		$data['proxy'] = $this->with_proxy( $data['proxy'], self::AIOS, $log );
+		return $data;
 	}
 
 	/**
 	 * Say in an early firewall what its log can tell.
 	 *
-	 * @param array      $tool  Early firewall.
-	 * @param array|null $log   Result of the reader.
-	 * @param int        $start Start of the window.
+	 * @param array $tool  Early firewall.
+	 * @param array $log   Result of the reader.
+	 * @param int   $start Start of the window.
 	 */
-	private static function with_log( array $tool, ?array $log, int $start ): array {
-		if ( null === $log ) {
-			return $tool;
-		}
+	private static function with_log( array $tool, array $log, int $start ): array {
 		return array_merge(
 			$tool,
 			array(
@@ -410,8 +442,7 @@ class Report {
 	 */
 	private function add_lines( array $data, Tally $tally, bool $counted, int $start ): array {
 		$day     = gmdate( 'Y-m-d', $start );
-		$has_log = in_array( true, array_column( $data['early'], 'log_read' ), true );
-		$covers  = $counted && ( ! $has_log || $this->counted_since( $day ) );
+		$covers  = $counted && ( ! $tally->has_logged() || $this->counted_since( $day ) );
 		$purpose = get_option( Check::PURPOSE, array() );
 		$purpose = is_array( $purpose ) ? $purpose : array();
 		foreach ( $tally->lines( $counted, $covers ) as $line ) {
@@ -430,6 +461,8 @@ class Report {
 			$line['pages']    = 'refused' === $group && $counted ? $this->pages( $line, $bots, $day ) : array();
 			$data[ $group ][] = $line;
 		}
+		$data['unsure']        = $tally->unsure();
+		$data['server_errors'] = $tally->server_errors();
 		// A check that does not count now must not call a bot clear.
 		return $counted && '' === $data['problem'] ? array_merge( $data, $tally->without_line() ) : $data;
 	}

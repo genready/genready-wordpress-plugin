@@ -41,7 +41,7 @@ class EarlyFirewallTest extends TestCase {
 		);
 	}
 
-	private function find( array $included, string $root = self::ROOT, string $plugins = self::PLUGINS ): array {
+	private function find( array $included, string $root = self::ROOT, string $plugins = self::PLUGINS ): ?array {
 		return ( new EarlyFirewall() )->find( $included, $root, $plugins );
 	}
 
@@ -138,8 +138,8 @@ class EarlyFirewallTest extends TestCase {
 		$this->assertSame( array(), $this->find( $this->request( array(), $late ) ) );
 	}
 
-	public function test_without_wp_settings_in_the_list_nothing_is_reported(): void {
-		$this->assertSame( array(), $this->find( array( '/var/www/site/wordfence-waf.php' ) ) );
+	public function test_without_wp_settings_in_the_list_we_cannot_tell(): void {
+		$this->assertNull( $this->find( array( '/var/www/site/wordfence-waf.php' ) ) );
 	}
 
 	public function test_a_file_of_our_own_plugin_is_no_early_firewall(): void {

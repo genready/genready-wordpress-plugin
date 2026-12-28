@@ -439,11 +439,13 @@ class VisitStoreTest extends TestCase {
 		);
 	}
 
-	public function test_totals_with_a_wrong_day_or_a_failing_database_give_an_empty_list(): void {
-		$this->assertSame( array(), $this->store->totals( "2026-12-01' OR 1=1" ) );
+	public function test_totals_tell_a_failure_from_an_empty_table(): void {
+		$this->assertSame( array(), $this->store->totals( '2026-12-01' ) );
+		$this->db->statements = array();
+		$this->assertNull( $this->store->totals( "2026-12-01' OR 1=1" ) );
 		$this->assertSame( array(), $this->db->statements );
 		$this->db->throw_on = 'SELECT';
-		$this->assertSame( array(), $this->store->totals( '2026-12-01' ) );
+		$this->assertNull( $this->store->totals( '2026-12-01' ) );
 		$this->assertFalse( $this->db->suppressing );
 	}
 

@@ -22,7 +22,7 @@ class ReportTest extends ReportTestCase {
 	public function test_a_quiet_site_has_every_key(): void {
 		$data = $this->data();
 		$this->assertSame(
-			array( 'available', 'on', 'mode', 'problem', 'visits', 'refused', 'training', 'on_purpose', 'clear', 'unread', 'none', 'no_list', 'rules', 'rules_readable', 'rules_incomplete', 'early', 'proxy', 'caches', 'unconfirmed', 'low_memory', 'failed' ),
+			array( 'available', 'on', 'mode', 'problem', 'visits', 'refused', 'training', 'on_purpose', 'clear', 'unread', 'none', 'no_list', 'unsure', 'server_errors', 'rules', 'rules_readable', 'rules_incomplete', 'early', 'proxy', 'caches', 'unconfirmed', 'low_memory', 'failed' ),
 			array_keys( $data )
 		);
 		$this->assertSame( array( true, true, 'early', '', 0 ), array( $data['available'], $data['on'], $data['mode'], $data['problem'], $data['visits'] ) );
@@ -249,8 +249,9 @@ class ReportTest extends ReportTestCase {
 	}
 
 	public function test_a_list_of_files_without_wordpress_is_a_failed_look(): void {
+		$this->firewall         = new \GenReady\Bots\EarlyFirewall();
 		$this->site['included'] = array( '/somewhere/index.php' );
-		$this->assertSame( array( 'early' ), $this->data()['failed'], 'EarlyFirewall gives an empty list then, as for a clean site.' );
+		$this->assertSame( array( 'early' ), $this->data()['failed'] );
 	}
 
 	public function test_a_failing_log_keeps_the_counts(): void {
@@ -312,7 +313,7 @@ class ReportTest extends ReportTestCase {
 		$this->refusals( 'Googlebot', 5 );
 		$this->wordfence_log( array( array( 'bot' => array() ) ) );
 		$data = $this->data();
-		$this->assertSame( array( 'logs' ), $data['failed'] );
+		$this->assertSame( array( 'wordfence_log' ), $data['failed'] );
 		$this->assertSame( array( 'Googlebot' ), $this->keys( $data['refused'] ) );
 	}
 

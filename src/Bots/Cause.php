@@ -55,6 +55,40 @@ final class Cause {
 	}
 
 	/**
+	 * How many refusals this cause has more than another one, for each status.
+	 *
+	 * @param Cause $other The other cause.
+	 * @return int[] Status => count, only counts above 0.
+	 */
+	public function more_than( Cause $other ): array {
+		$more = array();
+		foreach ( $this->statuses as $status => $count ) {
+			$more[ $status ] = max( 0, $count - ( $other->statuses[ $status ] ?? 0 ) );
+		}
+		return array_filter( $more );
+	}
+
+	/**
+	 * Take refusals away that another cause has too.
+	 *
+	 * @param int   $max    Most to take.
+	 * @param int[] $wanted Status => most to take of this status.
+	 * @return int How many were taken.
+	 */
+	public function take( int $max, array $wanted ): int {
+		$taken = 0;
+		foreach ( $wanted as $status => $count ) {
+			$same   = min( $max - $taken, $count, $this->statuses[ $status ] ?? 0 );
+			$taken += $same;
+			if ( $same > 0 ) {
+				$this->statuses[ $status ] -= $same;
+			}
+		}
+		$this->count -= $taken;
+		return $taken;
+	}
+
+	/**
 	 * Note a rule.
 	 *
 	 * @param string $rule  Name of the rule, or ''.

@@ -304,6 +304,7 @@ class ReportLinesTest extends ReportTestCase {
 		$this->assertNull( $line['read'] );
 		$this->assertNull( $line['status'] );
 		$this->assertSame( array( 'Googlebot' ), $data['clear'], 'Claude-User got pages, but the company line can mean it.' );
+		$this->assertSame( array( 'Claude', 'ClaudeBot' ), $data['unsure'] );
 		$this->assertStringNotContainsString( 'Claude', implode( ' ', $data['none'] ) );
 	}
 

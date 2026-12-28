@@ -171,22 +171,27 @@ final class VisitStore {
 	 * The counts since a day.
 	 *
 	 * @param string $since_day First day, as Y-m-d (UTC).
-	 * @return array[] Rows: bot, confirmed (bool), outcome, status (int), blocked_by, visits (int), last_at (int, Unix time).
+	 * @return array[]|null Rows: bot, confirmed (bool), outcome, status (int), blocked_by, visits (int), last_at (int, Unix time).
+	 *                      Null when the counts cannot be read. An empty list means that nothing was counted.
 	 */
-	public function totals( string $since_day ): array {
+	public function totals( string $since_day ): ?array {
 		if ( ! $this->is_day( $since_day ) ) {
-			return array();
+			return null;
 		}
 		$rows = $this->guarded(
 			function ( $db ) use ( $since_day ) {
 				$table = $this->table( $db );
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name is the prefix and a constant.
-				return $db->get_results( $db->prepare( "SELECT bot, confirmed, outcome, status, blocked_by, SUM(visits) AS visits, MAX(last_at) AS last_at FROM {$table} WHERE day >= %s GROUP BY bot, confirmed, outcome, status, blocked_by ORDER BY bot, outcome, status, blocked_by", $since_day ), ARRAY_A );
+				$rows = $db->get_results( $db->prepare( "SELECT bot, confirmed, outcome, status, blocked_by, SUM(visits) AS visits, MAX(last_at) AS last_at FROM {$table} WHERE day >= %s GROUP BY bot, confirmed, outcome, status, blocked_by ORDER BY bot, outcome, status, blocked_by", $since_day ), ARRAY_A );
+				return empty( $db->last_error ) ? $rows : null; // The $wpdb gives an empty list for a failed statement.
 			},
-			array()
+			null
 		);
+		if ( ! is_array( $rows ) ) {
+			return null;
+		}
 		$list = array();
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+		foreach ( $rows as $row ) {
 			$list[] = array(
 				'bot'        => (string) $row['bot'],
 				'confirmed'  => 1 === (int) $row['confirmed'],
