@@ -554,9 +554,30 @@ class ServerRulesTest extends TestCase {
 		} catch ( \RuntimeException $e ) {
 			$this->assertSame( 'broken', $e->getMessage() );
 		}
-		$this->assertSame( array( '10000', '0' ), $rules->seen, 'Both limits are set during the scan.' );
+		$this->assertSame( array( '10000', $jit ), $rules->seen, 'The limit is set during the scan. The setting of the JIT is never touched.' );
 		$this->assertSame( $limit, ini_get( 'pcre.backtrack_limit' ) );
 		$this->assertSame( $jit, ini_get( 'pcre.jit' ) );
+	}
+
+	/**
+	 * A server that forbids executable memory (Apache of Ubuntu 26.04) gets one warning of PHP in each process: "Allocation of
+	 * JIT memory failed". PHP then stops the JIT by itself. Any ini_set() of pcre.jit starts it again, and the
+	 * next pattern of anybody gives the next warning. So the pattern itself says that it runs without the JIT.
+	 */
+	public function test_a_pattern_runs_without_the_jit_and_the_setting_stays(): void {
+		$old = ini_set( 'pcre.jit', '1' );
+		try {
+			$matcher = new PatternMatcher();
+			$limits  = $matcher->set_limits();
+			$this->assertSame( array( 'pcre.backtrack_limit' ), array_keys( $limits ) );
+			$this->assertSame( '1', ini_get( 'pcre.jit' ) );
+			// The JIT finds "no match" here. Without it, PCRE stops at the backtrack limit.
+			$this->assertNull( $matcher->regex( '.*.*.*[yz]$', false ) );
+			$this->assertSame( array( 'CCBot' ), PatternMatcher::ids( (int) $matcher->regex( '(*UTF8)^ccbot', true ) ), 'A pattern can start with its own option.' );
+			$matcher->restore_limits( $limits );
+		} finally {
+			ini_set( 'pcre.jit', (string) $old );
+		}
 	}
 
 	public function test_10000_bad_lines_end_in_a_short_time_and_say_so(): void {

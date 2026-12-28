@@ -11,8 +11,8 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * One object for the test of one file. Apache patterns are PCRE. Each pattern runs with a small
- * backtrack limit and without the JIT (the JIT does not stop every slow pattern in every build),
- * set by set_limits() and restored by restore_limits(). After MAX_PATTERNS patterns or after the time
+ * backtrack limit, set by set_limits() and restored by restore_limits(), and without the JIT (the JIT does not
+ * stop every slow pattern in every build). The pattern itself says so, see NO_JIT. After MAX_PATTERNS patterns or after the time
  * limit (MAX_SECONDS for the whole find(), also the reading of the lines) the patterns are not tested any more: they give null, and incomplete() gives true.
  */
 class PatternMatcher {
@@ -22,6 +22,13 @@ class PatternMatcher {
 	const MAX_SECONDS = 1.5;
 	/** The backtrack limit for the test of one pattern. */
 	const BACKTRACK_LIMIT = 10000;
+	/**
+	 * The start of each pattern: PCRE does not use the JIT for it. Never change the setting pcre.jit instead. On a server that
+	 * forbids executable memory (Apache of Ubuntu 26.04), PHP gives one warning for each process and stops the JIT by
+	 * itself. A change of the setting starts the JIT again, also when PHP takes the change back at the end of the request.
+	 * The next pattern of WordPress or of any plugin then gives the same warning again, after each visit of our tab.
+	 */
+	const NO_JIT = '(*NO_JIT)';
 	/** Characters that can stand around a pattern. The first that is not in the pattern is the delimiter. */
 	const DELIMITERS = '~#%!@;,`\'"&=:_/|';
 	/** A RewriteCond test that is no regex: a comparison, a file test or an expression. */
@@ -126,7 +133,7 @@ class PatternMatcher {
 		if ( '' === $pattern || '' === $delimiter ) {
 			return null;
 		}
-		$regex = $delimiter . $pattern . $delimiter . ( $nocase ? 'i' : '' );
+		$regex = $delimiter . self::NO_JIT . $pattern . $delimiter . ( $nocase ? 'i' : '' );
 		return $this->bots_where(
 			function ( $user_agent ) use ( $regex ) {
 				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a pattern that does not compile gives false, and is skipped.
@@ -136,18 +143,16 @@ class PatternMatcher {
 	}
 
 	/**
-	 * Sets a small backtrack limit and switches the JIT off.
+	 * Sets a small backtrack limit.
 	 *
 	 * @return array The old values, for restore_limits().
 	 */
 	public function set_limits(): array {
 		$old = array(
 			'pcre.backtrack_limit' => ini_get( 'pcre.backtrack_limit' ),
-			'pcre.jit'             => ini_get( 'pcre.jit' ),
 		);
 		// phpcs:disable WordPress.PHP.IniSet.Risky,WordPress.PHP.NoSilencedErrors.Discouraged -- only for the test of the patterns, restored in restore_limits(). A host can forbid it: then the limits of patterns and time still apply.
 		@ini_set( 'pcre.backtrack_limit', (string) self::BACKTRACK_LIMIT );
-		@ini_set( 'pcre.jit', '0' );
 		// phpcs:enable
 		return $old;
 	}
@@ -158,7 +163,7 @@ class PatternMatcher {
 	 * @param array $old Result of set_limits().
 	 */
 	public function restore_limits( array $old ): void {
-		// phpcs:disable WordPress.PHP.IniSet.Risky,WordPress.PHP.NoSilencedErrors.Discouraged -- the values that we changed.
+		// phpcs:disable WordPress.PHP.IniSet.Risky,WordPress.PHP.NoSilencedErrors.Discouraged -- the value that we changed.
 		foreach ( $old as $name => $value ) {
 			if ( false !== $value ) {
 				@ini_set( $name, $value );

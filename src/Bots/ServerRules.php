@@ -51,8 +51,8 @@ defined( 'ABSPATH' ) || exit;
  * - "=text" compares the whole text. No real user agent equals a short text, so it finds almost
  *   nothing, as Apache does.
  *
- * The lines are read by HtaccessReader and the patterns are tested by PatternMatcher (small backtrack
- * limit, no JIT, restored afterwards also when something throws). A file with 10,000 bad lines still
+ * The lines are read by HtaccessReader and the patterns are tested by PatternMatcher (no JIT, and a small backtrack
+ * limit, restored afterwards also when something throws). A file with 10,000 bad lines still
  * ends in a short time: after MAX_PATTERNS patterns or MAX_SECONDS the rest of the file is not
  * tested, what was found stays, and incomplete() gives true. The time limit covers the whole find():
  * the reader of the lines, the loop over the statements and the patterns. The loops keep their lists as
