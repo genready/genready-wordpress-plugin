@@ -78,8 +78,9 @@ abstract class Log {
 	abstract protected function table_names( $db ): array;
 
 	/**
-	 * The statement that gives the time of the oldest row of the whole log: one value, or no
-	 * row for an empty log. It must use an index, because it runs at each opening of the tab.
+	 * The statement that gives the time of the oldest row of the whole log that has a usable time
+	 * (a number above 0): one value, or NULL when no row has one. It must use an index, because
+	 * it runs at each opening of the tab.
 	 *
 	 * @param string $table Name of the table.
 	 */
@@ -171,14 +172,30 @@ abstract class Log {
 	 * The time of the oldest row in the whole log, of every kind of row. It says from which
 	 * day the log can answer.
 	 *
+	 * Only a table without any row is empty (0). A table with rows, but with no row that has a
+	 * usable time (all NULL or 0), and a value that is no positive number (a datetime text, 0),
+	 * cannot be read (null): the screen must not say that nothing was refused.
+	 *
 	 * @param object $db    The $wpdb.
 	 * @param string $table Name of the table.
-	 * @return int|null 0 for a log without a row. Null when the statement fails.
+	 * @return int|null The time. 0 for a table without a row. Null when we cannot tell.
 	 */
 	private function first_time( $db, string $table ): ?int {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- the statement has a table name that exists and no value.
 		$value = $db->get_var( $this->oldest_sql( $table ) );
-		return Database::failed( $db ) ? null : (int) self::time_of( $value );
+		if ( Database::failed( $db ) ) {
+			return null;
+		}
+		if ( null !== $value && '' !== $value ) {
+			return self::time_of( $value );
+		}
+		// No row with a usable time. Is the table empty, or are its rows all without a time?
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- a table name that exists. Both tables have the column id.
+		$any = $db->get_var( "SELECT id FROM `{$table}` LIMIT 1" );
+		if ( Database::failed( $db ) ) {
+			return null;
+		}
+		return null === $any || false === $any ? 0 : null;
 	}
 
 	/**

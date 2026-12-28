@@ -25,6 +25,11 @@ defined( 'ABSPATH' ) || exit;
  * in the list). A known firewall file and a file of a plugin folder are checked first: a
  * rule to leave a file out never hides them.
  *
+ * Two gaps are accepted. An unknown tool that lives inside vendor/ or config/ of a Composer
+ * project, or one that is named wp-config-*.php, gives no note: a note for every file of
+ * Composer or of a configuration would be false on most sites. A known firewall is still found
+ * there.
+ *
  * The result holds no path: a file name, never the folder.
  */
 class EarlyFirewall {

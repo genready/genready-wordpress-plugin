@@ -19,8 +19,10 @@ defined( 'ABSPATH' ) || exit;
  * 'logged:waf' and 'cbl:redirect' are not (the visit got 200 or 302).
  *
  * The statement names its columns. The two long texts are cut in the database (a user agent
- * after 255 characters, a reason after 400), so 5,000 rows need little memory. actionData holds the complete request of a block of the
- * firewall (also its body and headers), so it is never read.
+ * after 1,000 characters, a reason after 400), so 5,000 rows need little memory. A bot name
+ * after character 1,000 of a user agent is missed, but no real bot writes one that long.
+ * actionData holds the complete request of a block of the firewall (also its body and headers),
+ * so it is never read.
  * Only the rows with the name of a bot in the user agent are read, so 5,000 rows cover more days.
  */
 class Wordfence extends Log {
@@ -90,12 +92,13 @@ class Wordfence extends Log {
 	}
 
 	/**
-	 * The oldest row: MIN of ctime, which has an index (k1).
+	 * The oldest row with a time: MIN of ctime, which has an index (k1). A row with ctime 0
+	 * must not make the whole log look empty.
 	 *
 	 * @param string $table Name of the table.
 	 */
 	protected function oldest_sql( string $table ): string {
-		return "SELECT MIN(ctime) FROM `{$table}`";
+		return "SELECT MIN(ctime) FROM `{$table}` WHERE ctime > 0";
 	}
 
 	/**
@@ -117,7 +120,7 @@ class Wordfence extends Log {
 		}
 		$args[] = self::MAX_ROWS;
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- a table name that exists. The number of arguments follows the number of placeholders.
-		return $db->prepare( "SELECT ctime, IP, LEFT( UA, 255 ) AS UA, statusCode, action, LEFT( actionDescription, 400 ) AS actionDescription FROM `{$table}` WHERE ctime >= %d AND ctime <= %d AND ( action LIKE %s OR action = %s ) AND ( " . implode( ' OR ', $match ) . ' ) ORDER BY ctime DESC LIMIT %d', $args );
+		return $db->prepare( "SELECT ctime, IP, LEFT( UA, 1000 ) AS UA, statusCode, action, LEFT( actionDescription, 400 ) AS actionDescription FROM `{$table}` WHERE ctime >= %d AND ctime <= %d AND ( action LIKE %s OR action = %s ) AND ( " . implode( ' OR ', $match ) . ' ) ORDER BY ctime DESC LIMIT %d', $args );
 	}
 
 	/**

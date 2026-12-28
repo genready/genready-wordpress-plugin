@@ -21,6 +21,8 @@ class LogDb extends RecordingWpdb {
 	public $log_rows = array();
 	/** @var string|null Answer of SELECT MIN(...). */
 	public $oldest = null;
+	/** @var bool Does the table have a row (any row, whatever its time). */
+	public $any_row = false;
 	/** @var array Name => value of the table wfConfig. */
 	public $config = array();
 	/** @var string A SELECT that names this column fails (it is not in the table). */
@@ -34,6 +36,9 @@ class LogDb extends RecordingWpdb {
 		}
 		if ( 0 === strpos( $sql, 'SELECT MIN(' ) || 0 === strpos( $sql, 'SELECT created FROM' ) ) {
 			return $this->fails() ? null : $this->oldest;
+		}
+		if ( 0 === strpos( $sql, 'SELECT id FROM' ) ) {
+			return $this->fails() ? null : ( $this->any_row ? '1' : null );
 		}
 		if ( 0 === strpos( $sql, 'SELECT val FROM' ) && preg_match( "/WHERE name = '([^']*)'$/", $sql, $found ) ) {
 			return $this->config[ $found[1] ] ?? null;

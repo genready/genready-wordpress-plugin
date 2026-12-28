@@ -116,7 +116,7 @@ class LogsTest extends TestCase {
 			array_filter(
 				$this->db->statements,
 				function ( $sql ) {
-					return 0 === strpos( $sql, 'SELECT' ) && false === strpos( $sql, 'MIN(' ) && false === strpos( $sql, 'val FROM' ) && false === strpos( $sql, 'IS NOT NULL' );
+					return 0 === strpos( $sql, 'SELECT' ) && false === strpos( $sql, 'MIN(' ) && false === strpos( $sql, 'val FROM' ) && false === strpos( $sql, 'IS NOT NULL' ) && false === strpos( $sql, 'SELECT id FROM' );
 				}
 			)
 		);
@@ -234,7 +234,7 @@ class LogsTest extends TestCase {
 			$this->assertStringNotContainsString( 'actionData', $sql );
 			$this->assertStringNotContainsString( 'SELECT *', $sql );
 		}
-		$this->assertStringContainsString( 'SELECT ctime, IP, LEFT( UA, 255 ) AS UA, statusCode, action, LEFT( actionDescription, 400 ) AS actionDescription FROM', $this->select() );
+		$this->assertStringContainsString( 'SELECT ctime, IP, LEFT( UA, 1000 ) AS UA, statusCode, action, LEFT( actionDescription, 400 ) AS actionDescription FROM', $this->select() );
 	}
 
 	public function test_a_firewall_object_gives_the_learning_mode(): void {
@@ -470,7 +470,7 @@ class LogsTest extends TestCase {
 		$this->assertSame( self::NOW - 2 * 86400, $this->wordfence()->read( $this->since() )['oldest'] );
 		$this->db->log_rows = array( $this->aios_row( $cl, 'Rule' ) );
 		$this->assertSame( self::NOW - 2 * 86400, $this->aios()->read( $this->since() )['oldest'] );
-		$this->assertSame( 'SELECT MIN(ctime) FROM `wp_wfHits`', $this->db->starting( 'SELECT MIN' )[0] );
+		$this->assertSame( 'SELECT MIN(ctime) FROM `wp_wfHits`', substr( $this->db->starting( 'SELECT MIN' )[0], 0, 34 ) );
 	}
 
 	public function test_the_oldest_time_of_aios_is_read_by_id_because_created_has_no_index(): void {
@@ -593,5 +593,78 @@ class LogsTest extends TestCase {
 		$result             = ( new Wordfence( $counting, self::NOW ) )->read( $this->since() );
 		$this->assertSame( 50, $result['rows'][0]['count'] );
 		$this->assertSame( 1, $counting->calls );
+	}
+
+	// A value that cannot be read is no empty log.
+
+	/** The two readers, with the table that they need. */
+	public function readers(): array {
+		return array(
+			'wordfence' => array( 'wordfence' ),
+			'aios'      => array( 'aios' ),
+		);
+	}
+
+	private function reader( string $name ) {
+		return 'wordfence' === $name ? $this->wordfence() : $this->aios();
+	}
+
+	/**
+	 * @dataProvider readers
+	 */
+	public function test_a_time_that_is_no_number_is_no_empty_log( string $name ): void {
+		$reader = $this->reader( $name );
+		foreach ( array( '2026-12-01 10:00:00', 'yesterday', '0', '0.000000', '-5', '' ) as $value ) {
+			$this->db->oldest   = $value;
+			$this->db->any_row  = true;
+			$this->assertNull( $reader->read( $this->since() ), "'{$value}' cannot be read, and is no empty log." );
+		}
+	}
+
+	/**
+	 * @dataProvider readers
+	 */
+	public function test_a_table_with_rows_that_have_no_usable_time_cannot_be_read_and_is_not_empty( string $name ): void {
+		// All rows have time 0 or NULL: the statement for the oldest time finds none. The table is not empty.
+		$reader             = $this->reader( $name );
+		$this->db->oldest   = null;
+		$this->db->any_row  = true;
+		$this->assertNull( $reader->read( $this->since() ) );
+		$this->assertCount( 1, $this->db->starting( 'SELECT id FROM' ), 'One cheap statement tells the empty table from this one.' );
+		$this->assertStringEndsWith( 'LIMIT 1', $this->db->starting( 'SELECT id FROM' )[0] );
+	}
+
+	/**
+	 * @dataProvider readers
+	 */
+	public function test_a_really_empty_table_is_an_empty_log( string $name ): void {
+		$reader            = $this->reader( $name );
+		$this->db->oldest  = null;
+		$this->db->any_row = false;
+		$this->assertSame(
+			array(
+				'rows'   => array(),
+				'proxy'  => 0,
+				'oldest' => 0,
+			),
+			$reader->read( $this->since() )
+		);
+	}
+
+	/**
+	 * @dataProvider readers
+	 */
+	public function test_a_failed_check_for_any_row_cannot_be_read( string $name ): void {
+		$reader                   = $this->reader( $name );
+		$this->db->oldest         = null;
+		$this->db->missing_column = 'SELECT id FROM'; // Only the check for any row fails.
+		$this->assertNull( $reader->read( $this->since() ) );
+	}
+
+	public function test_wordfence_ignores_a_row_with_ctime_0_when_it_asks_for_the_oldest_time(): void {
+		$this->db->oldest = (string) ( self::NOW - 86400 ) . '.5';
+		$result           = $this->wordfence()->read( $this->since() );
+		$this->assertSame( self::NOW - 86400, $result['oldest'], 'The good rows beside a row with 0 give their time.' );
+		$this->assertSame( 'SELECT MIN(ctime) FROM `wp_wfHits` WHERE ctime > 0', $this->db->starting( 'SELECT MIN' )[0] );
 	}
 }
