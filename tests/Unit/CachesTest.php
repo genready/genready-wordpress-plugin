@@ -59,4 +59,22 @@ class CachesTest extends TestCase {
 		Monkey\Actions\expectDone( 'litespeed_purge_all' )->once();
 		$this->assertSame( array( 'LiteSpeed Cache' ), ( new Caches() )->purge_all() );
 	}
+
+	public function test_no_cache_is_detected_without_a_cache_plugin(): void {
+		$this->assertSame( array(), ( new Caches() )->detected() );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_detected_gives_the_names_and_purges_nothing(): void {
+		require dirname( __DIR__ ) . '/fixtures/rocket-stubs.php';
+		require dirname( __DIR__ ) . '/fixtures/litespeed-stubs.php';
+		$GLOBALS['genready_purged'] = array();
+		Monkey\Actions\expectDone( 'litespeed_purge_all' )->never();
+		Monkey\Actions\expectDone( 'litespeed_purge_url' )->never();
+		$this->assertSame( array( 'WP Rocket', 'LiteSpeed Cache' ), ( new Caches() )->detected() );
+		$this->assertSame( array(), $GLOBALS['genready_purged'] );
+	}
 }

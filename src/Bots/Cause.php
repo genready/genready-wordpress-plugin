@@ -1,0 +1,113 @@
+<?php
+/**
+ * The refusals of one line that one plugin sent.
+ *
+ * @package GenReady
+ */
+
+namespace GenReady\Bots;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * A small sum for Tally: how many refusals, with which status, by which rules, and the last time.
+ */
+final class Cause {
+	/**
+	 * Refusals.
+	 *
+	 * @var int
+	 */
+	public $count = 0;
+
+	/**
+	 * Unix time of the last refusal.
+	 *
+	 * @var int
+	 */
+	public $last_at = 0;
+
+	/**
+	 * HTTP status => count. Status 0 when we do not know it.
+	 *
+	 * @var int[]
+	 */
+	public $statuses = array();
+
+	/**
+	 * Name of a rule => count.
+	 *
+	 * @var int[]
+	 */
+	public $rules = array();
+
+	/**
+	 * Count refusals.
+	 *
+	 * @param int $count   How many.
+	 * @param int $status  HTTP status. 0 when we do not know it.
+	 * @param int $last_at Unix time of the last one.
+	 */
+	public function add( int $count, int $status, int $last_at ): void {
+		$this->count              += $count;
+		$this->statuses[ $status ] = ( $this->statuses[ $status ] ?? 0 ) + $count;
+		$this->last_at             = max( $this->last_at, $last_at );
+	}
+
+	/**
+	 * Note a rule.
+	 *
+	 * @param string $rule  Name of the rule, or ''.
+	 * @param int    $count How often.
+	 */
+	public function add_rule( string $rule, int $count ): void {
+		if ( '' !== $rule ) {
+			$this->rules[ $rule ] = ( $this->rules[ $rule ] ?? 0 ) + $count;
+		}
+	}
+
+	/**
+	 * The most frequent status.
+	 *
+	 * @param Cause[] $causes Causes of a line.
+	 * @return int|null Null when "we do not know it" is the most frequent one.
+	 */
+	public static function status( array $causes ): ?int {
+		$counts = array();
+		foreach ( $causes as $cause ) {
+			foreach ( $cause->statuses as $status => $count ) {
+				$counts[ $status ] = ( $counts[ $status ] ?? 0 ) + $count;
+			}
+		}
+		ksort( $counts );
+		$status = (int) array_search( max( $counts ), $counts, true );
+		return $status >= 400 ? $status : null;
+	}
+
+	/**
+	 * Who refused, most refusals first. One entry for each rule, or one without a rule.
+	 *
+	 * @param Cause[] $causes Plugin folder => cause.
+	 * @return array[] slug ('' when we could not name it) and rule.
+	 */
+	public static function by( array $causes ): array {
+		uasort(
+			$causes,
+			function ( Cause $a, Cause $b ) {
+				return array( $b->count, $b->last_at ) <=> array( $a->count, $a->last_at );
+			}
+		);
+		$by = array();
+		foreach ( $causes as $slug => $cause ) {
+			$rules = $cause->rules;
+			arsort( $rules );
+			foreach ( $rules ? array_keys( $rules ) : array( '' ) as $rule ) {
+				$by[] = array(
+					'slug' => (string) $slug,
+					'rule' => (string) $rule,
+				);
+			}
+		}
+		return $by;
+	}
+}

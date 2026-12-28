@@ -201,6 +201,24 @@ final class VisitStore {
 	}
 
 	/**
+	 * The first day that has a count. Only for the screen: the counts say nothing about the days before it.
+	 *
+	 * @return string Y-m-d (UTC), or '' when there is no count.
+	 */
+	public function first_day(): string {
+		$day = $this->guarded(
+			function ( $db ) {
+				$table = $this->table( $db );
+				// The day is the first column of the primary key, so this reads one entry of the index.
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name is the prefix and a constant.
+				return $db->get_var( "SELECT MIN(day) FROM {$table}" );
+			},
+			''
+		);
+		return is_string( $day ) && $this->is_day( $day ) ? $day : '';
+	}
+
+	/**
 	 * The pages that refused one bot, most refusals first.
 	 *
 	 * @param string $bot       Bot id.

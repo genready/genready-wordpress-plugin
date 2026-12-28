@@ -467,4 +467,11 @@ class VisitStoreTest extends TestCase {
 		$this->assertSame( array(), $this->store->refused_pages( 'EvilBot', '2026-12-01', 5 ) );
 		$this->assertCount( 1, $this->db->statements );
 	}
+
+	public function test_first_day_asks_for_the_oldest_day(): void {
+		$this->assertSame( '', $this->store->first_day(), 'The answer of the double is no day.' );
+		$this->assertSame( array( 'SELECT MIN(day) FROM wp_genready_bot_visits' ), $this->db->statements );
+		unset( $GLOBALS['wpdb'] );
+		$this->assertSame( '', $this->store->first_day() );
+	}
 }

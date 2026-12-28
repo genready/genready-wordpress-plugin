@@ -45,6 +45,17 @@ class Caches {
 	}
 
 	/**
+	 * The caches that are present. Nothing is purged.
+	 *
+	 * @return string[] Names.
+	 */
+	public function detected(): array {
+		return $this->run(
+			function (): void {} // The same detection as for a purge, and no purge.
+		);
+	}
+
+	/**
 	 * Call the purge of each detected cache. One failure stops no other cache.
 	 *
 	 * @param callable $purge Receives the cache entry.

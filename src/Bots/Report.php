@@ -1,0 +1,473 @@
+<?php
+/**
+ * The data of the tab "AI bots".
+ *
+ * @package GenReady
+ */
+
+namespace GenReady\Bots;
+
+use GenReady\Bots\Logs\AllInOneSecurity;
+use GenReady\Bots\Logs\Log;
+use GenReady\Bots\Logs\Wordfence;
+use GenReady\Compat\Caches;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Joins the counts, the rules in .htaccess, the firewalls that run before WordPress and two logs. It
+ * gives data and no sentences: the view writes the words. All texts are plain and must be escaped.
+ * No IP address and no full path is in the result.
+ *
+ * Each part runs alone. When one throws, its data is empty and its name is in 'failed', because an
+ * empty list also means "nothing found". The names: check, counts, early,
+ * logs, wordfence_log, aios_log, lines, rules and caches.
+ *
+ * The rules, the early firewalls and the logs also run while the check is off. The window is the last
+ * 7 days with today, in UTC, because VisitStore writes UTC days. The logs start at the same second.
+ */
+class Report {
+	const DAYS       = 7;
+	const MAX_PAGES  = 5;
+	const WORDFENCE  = 'wordfence';
+	const AIOS       = 'all-in-one-wp-security-and-firewall';
+	const DAY_LENGTH = 86400;
+
+	/**
+	 * A site with this memory limit or less often loses counts. start.php records nothing when less than
+	 * 12 MB are free. 40 MB is what WordPress itself takes when nobody sets a limit. It leaves 28 MB for WordPress,
+	 * the theme and all plugins, and a shop or a page builder needs more. With 64 MB they can use 52 MB.
+	 */
+	const LOW_MEMORY = 41943040;
+
+	/**
+	 * The switch.
+	 *
+	 * @var Check
+	 */
+	private $check;
+	/**
+	 * Table of the counts.
+	 *
+	 * @var VisitStore
+	 */
+	private $store;
+	/**
+	 * Rules in .htaccess.
+	 *
+	 * @var ServerRules
+	 */
+	private $rules;
+	/**
+	 * Firewalls that run before WordPress.
+	 *
+	 * @var EarlyFirewall
+	 */
+	private $firewall;
+	/**
+	 * Log of Wordfence.
+	 *
+	 * @var Wordfence
+	 */
+	private $wordfence;
+	/**
+	 * Log of All In One Security.
+	 *
+	 * @var AllInOneSecurity
+	 */
+	private $aios;
+	/**
+	 * Page caches.
+	 *
+	 * @var Caches
+	 */
+	private $caches;
+	/**
+	 * Values of the site, see the constructor.
+	 *
+	 * @var array
+	 */
+	private $site;
+	/**
+	 * Names of plugins.
+	 *
+	 * @var PluginNames
+	 */
+	private $names;
+	/**
+	 * The parts that failed.
+	 *
+	 * @var string[]
+	 */
+	private $failed = array();
+
+	/**
+	 * Set the parts. Nothing is read here.
+	 *
+	 * @param Check            $check     The switch.
+	 * @param VisitStore       $store     Table of the counts.
+	 * @param ServerRules      $rules     Rules in .htaccess.
+	 * @param EarlyFirewall    $firewall  Firewalls that run before WordPress.
+	 * @param Wordfence        $wordfence Log of Wordfence.
+	 * @param AllInOneSecurity $aios      Log of All In One Security.
+	 * @param Caches           $caches    Page caches.
+	 * @param array            $site      included (get_included_files()), abspath, plugins_dir, software (SERVER_SOFTWARE)
+	 *                                    and memory (limit of a normal visit in bytes, -1 for none, 0 for not known).
+	 */
+	public function __construct( Check $check, VisitStore $store, ServerRules $rules, EarlyFirewall $firewall, Wordfence $wordfence, AllInOneSecurity $aios, Caches $caches, array $site ) {
+		$this->check     = $check;
+		$this->store     = $store;
+		$this->rules     = $rules;
+		$this->firewall  = $firewall;
+		$this->wordfence = $wordfence;
+		$this->aios      = $aios;
+		$this->caches    = $caches;
+		$this->site      = $site;
+		$this->names     = new PluginNames();
+	}
+
+	/**
+	 * The report of this site.
+	 */
+	public static function create(): Report {
+		$lists = new Lists();
+		$site  = array(
+			'included'    => get_included_files(),
+			'abspath'     => ABSPATH,
+			'plugins_dir' => WP_PLUGIN_DIR,
+			'software'    => isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '',
+			'memory'      => self::memory_of_a_visit(),
+		);
+		return new self( Check::create(), new VisitStore(), new ServerRules(), new EarlyFirewall(), new Wordfence( $lists ), new AllInOneSecurity( $lists ), new Caches(), $site );
+	}
+
+	/**
+	 * The data of the screen.
+	 *
+	 * A line (refused, training, on_purpose) has these keys:
+	 * - key: bot id, or 'list:' and the list id for a company; ':later' at the end for the answer 503.
+	 * - label, and could_be: the labels of the bots of a company line, else empty.
+	 * - refused, and from_log: how many of them only a log knows. A log can hold requests that are
+	 *   no page visits, such as the login page.
+	 * - total: all visits of the bot. read: the visits that got a page, so 0 means that the bot got none.
+	 *   Both are null when we do not know them.
+	 * - status: the most frequent one, or null. later: true for 503.
+	 * - by: slug, name and rule of each cause, most refusals first. All are '' for a cause that we could not name.
+	 * - last_at (Unix time) and pages (only in refused).
+	 *
+	 * @param int $now Unix time.
+	 * @return array available, on, mode ('early' or 'late'), problem (Check::problem()), visits (confirmed visits
+	 *               that WordPress saw), refused, training, on_purpose, clear, unread, none, no_list (labels, see
+	 *               Tally::without_line(); all empty when the check does not count), rules,
+	 *               rules_readable and rules_incomplete (see RuleList), early (EarlyFirewall::find() with name, log_read, log_since (0: the
+	 *               log covers the window), log_empty and learning), proxy (slug, name, count), caches, unconfirmed,
+	 *               low_memory and failed.
+	 */
+	public function data( int $now ): array {
+		$data = self::nothing();
+		if ( ! Check::available() ) {
+			return $data;
+		}
+		$this->failed      = array();
+		$data['available'] = true;
+		$data              = array_merge( $data, $this->part( 'check', array( $this, 'check_state' ), array() ) );
+		$start             = ( intdiv( $now, self::DAY_LENGTH ) - self::DAYS + 1 ) * self::DAY_LENGTH;
+		$totals            = $data['on'] && 'no_table' !== $data['problem'] ? $this->totals( $now, $start ) : null;
+		$tally             = new Tally( $totals ?? array() );
+
+		$data['early']       = $this->part( 'early', array( $this, 'early' ), array() );
+		$data                = $this->part(
+			'logs',
+			function () use ( $data, $tally, $start ) {
+				return $this->add_logs( $data, $tally, $start );
+			},
+			$data
+		);
+		$data['visits']      = $tally->visits();
+		$data['unconfirmed'] = $tally->unconfirmed();
+		$data                = $this->part(
+			'lines',
+			function () use ( $data, $tally, $totals, $start ) {
+				return $this->add_lines( $data, $tally, null !== $totals, $start );
+			},
+			$data
+		);
+		$data                = array_merge( $data, $this->part( 'rules', array( new RuleList( $this->rules, $this->site['abspath'], $this->site['software'] ), 'data' ), array() ) );
+		$data['caches']      = $this->part( 'caches', array( $this->caches, 'detected' ), array() );
+		$data['low_memory']  = $this->site['memory'] > 0 && $this->site['memory'] <= self::LOW_MEMORY;
+		$data['failed']      = array_values( array_unique( $this->failed ) );
+		return $data;
+	}
+
+	/**
+	 * The result without a finding.
+	 */
+	private static function nothing(): array {
+		return array(
+			'available'        => false,
+			'on'               => false,
+			'mode'             => 'late',
+			'problem'          => '',
+			'visits'           => 0,
+			'refused'          => array(),
+			'training'         => array(),
+			'on_purpose'       => array(),
+			'clear'            => array(),
+			'unread'           => array(),
+			'none'             => array(),
+			'no_list'          => array(),
+			'rules'            => array(),
+			'rules_readable'   => true,
+			'rules_incomplete' => false,
+			'early'            => array(),
+			'proxy'            => array(),
+			'caches'           => array(),
+			'unconfirmed'      => 0,
+			'low_memory'       => false,
+			'failed'           => array(),
+		);
+	}
+
+	/**
+	 * Run one part. An error in it costs only this part.
+	 *
+	 * @param string   $name     Name for 'failed'.
+	 * @param callable $work     The part.
+	 * @param mixed    $fallback Result when it throws.
+	 * @return mixed
+	 */
+	private function part( string $name, callable $work, $fallback ) {
+		try {
+			return $work();
+		} catch ( \Throwable $e ) {
+			$this->failed[] = $name;
+			return $fallback;
+		}
+	}
+
+	/**
+	 * The state of the switch.
+	 */
+	private function check_state(): array {
+		return array(
+			'on'      => $this->check->is_on(),
+			'mode'    => $this->check->mode(),
+			'problem' => $this->check->problem(),
+		);
+	}
+
+	/**
+	 * The counts of the window. Old rows are deleted first.
+	 *
+	 * @param int $now   Unix time.
+	 * @param int $start Start of the window.
+	 * @return array[]|null Null when they cannot be read.
+	 */
+	private function totals( int $now, int $start ): ?array {
+		return $this->part(
+			'counts',
+			function () use ( $now, $start ) {
+				$this->store->delete_old( $now );
+				$rows = $this->store->totals( gmdate( 'Y-m-d', $start ) );
+				// A failed statement gives an empty list too. That is not a site without visits.
+				if ( ! $rows && Database::failed( $GLOBALS['wpdb'] ?? null ) ) {
+					throw new \RuntimeException( 'The counts cannot be read.' );
+				}
+				return $rows;
+			},
+			null
+		);
+	}
+
+	/**
+	 * The firewalls that ran before WordPress, still without their logs.
+	 *
+	 * @return array[]
+	 * @throws \RuntimeException When the list of files does not show the start of WordPress.
+	 */
+	private function early(): array {
+		$included = $this->site['included'];
+		if ( ! in_array( 'wp-settings.php', array_map( 'basename', $included ), true ) ) {
+			throw new \RuntimeException( 'wp-settings.php is not in the list.' );
+		}
+		$tools = array();
+		foreach ( $this->firewall->find( $included, $this->site['abspath'], $this->site['plugins_dir'] ) as $tool ) {
+			$tools[] = array(
+				'slug'      => $tool['slug'],
+				'file'      => $tool['file'],
+				'name'      => $this->names->name( $tool['slug'] ),
+				'log_read'  => false,
+				'log_since' => 0,
+				'log_empty' => false,
+				'learning'  => false,
+			);
+		}
+		return $tools;
+	}
+
+	/**
+	 * Read the logs and join them with the counts.
+	 *
+	 * @param array $data  Data of the screen.
+	 * @param Tally $tally The counts, changed.
+	 * @param int   $start Start of the window.
+	 */
+	private function add_logs( array $data, Tally $tally, int $start ): array {
+		$places = array_flip( array_column( $data['early'], 'slug' ) );
+		if ( isset( $places[ self::WORDFENCE ] ) ) {
+			$place = $places[ self::WORDFENCE ];
+
+			// In learning mode Wordfence logs no early refusal, so its log would show too few.
+			$learning = $this->part( 'wordfence_log', array( $this->wordfence, 'learning' ), false );
+			$log      = $learning ? null : $this->log( 'wordfence_log', $this->wordfence, $start );
+
+			$data['early'][ $place ]['learning'] = $learning;
+			$data['early'][ $place ]             = self::with_log( $data['early'][ $place ], $log, $start );
+			if ( null !== $log ) {
+				$tally->join_wordfence( self::WORDFENCE, $log['rows'] );
+				$data['proxy'] = $this->with_proxy( $data['proxy'], self::WORDFENCE, $log );
+			}
+		}
+		$is_early = isset( $places[ self::AIOS ] );
+		if ( $is_early || $tally->names( self::AIOS ) ) {
+			$log = $this->log( 'aios_log', $this->aios, $start );
+			if ( $is_early ) {
+				$data['early'][ $places[ self::AIOS ] ] = self::with_log( $data['early'][ $places[ self::AIOS ] ], $log, $start );
+			}
+			if ( null !== $log ) {
+				$tally->join_aios( self::AIOS, $log['rows'], $is_early );
+				$data['proxy'] = $this->with_proxy( $data['proxy'], self::AIOS, $log );
+			}
+		}
+		return $data;
+	}
+
+	/**
+	 * Read a log.
+	 *
+	 * @param string $name  Name for 'failed'.
+	 * @param Log    $log   Reader.
+	 * @param int    $start Start of the window.
+	 * @return array|null Null when it cannot be read.
+	 */
+	private function log( string $name, Log $log, int $start ): ?array {
+		return $this->part(
+			$name,
+			function () use ( $log, $start ) {
+				return $log->read( $start );
+			},
+			null
+		);
+	}
+
+	/**
+	 * Say in an early firewall what its log can tell.
+	 *
+	 * @param array      $tool  Early firewall.
+	 * @param array|null $log   Result of the reader.
+	 * @param int        $start Start of the window.
+	 */
+	private static function with_log( array $tool, ?array $log, int $start ): array {
+		if ( null === $log ) {
+			return $tool;
+		}
+		return array_merge(
+			$tool,
+			array(
+				'log_read'  => true,
+				'log_since' => $log['oldest'] > $start ? $log['oldest'] : 0,
+				'log_empty' => 0 === $log['oldest'],
+			)
+		);
+	}
+
+	/**
+	 * Add the refusals that a log saw with the address of a proxy.
+	 *
+	 * @param array[] $proxy List.
+	 * @param string  $slug  Plugin folder.
+	 * @param array   $log   Result of the reader.
+	 * @return array[]
+	 */
+	private function with_proxy( array $proxy, string $slug, array $log ): array {
+		if ( $log['proxy'] > 0 ) {
+			$proxy[] = array(
+				'slug'  => $slug,
+				'name'  => $this->names->name( $slug ),
+				'count' => $log['proxy'],
+			);
+		}
+		return $proxy;
+	}
+
+	/**
+	 * Add the lines and the bots without one.
+	 *
+	 * @param array $data    Data of the screen.
+	 * @param Tally $tally   Counts and logs.
+	 * @param bool  $counted Whether the counts were read.
+	 * @param int   $start   Start of the window.
+	 */
+	private function add_lines( array $data, Tally $tally, bool $counted, int $start ): array {
+		$day     = gmdate( 'Y-m-d', $start );
+		$has_log = in_array( true, array_column( $data['early'], 'log_read' ), true );
+		$covers  = $counted && ( ! $has_log || $this->counted_since( $day ) );
+		$purpose = get_option( Check::PURPOSE, array() );
+		$purpose = is_array( $purpose ) ? $purpose : array();
+		foreach ( $tally->lines( $counted, $covers ) as $line ) {
+			$bots = $line['bots'];
+			unset( $line['bots'] );
+			foreach ( $line['by'] as $i => $cause ) {
+				$line['by'][ $i ] = array(
+					'slug' => $cause['slug'],
+					'name' => $this->names->name( $cause['slug'] ),
+					'rule' => $cause['rule'],
+				);
+			}
+			$group = Labels::only_training( $bots ) ? 'training' : 'refused';
+			$group = in_array( $line['key'], $purpose, true ) ? 'on_purpose' : $group;
+
+			$line['pages']    = 'refused' === $group && $counted ? $this->pages( $line, $bots, $day ) : array();
+			$data[ $group ][] = $line;
+		}
+		// A check that does not count now must not call a bot clear.
+		return $counted && '' === $data['problem'] ? array_merge( $data, $tally->without_line() ) : $data;
+	}
+
+	/**
+	 * Whether the counts go back to the first day of the window.
+	 *
+	 * @param string $day First day.
+	 */
+	private function counted_since( string $day ): bool {
+		$first = $this->store->first_day();
+		return '' !== $first && $first <= $day;
+	}
+
+	/**
+	 * The pages of a line. No query when the store cannot have one: it keeps no page of Google and
+	 * Bing, none for a 503, and nothing of a refusal that only a log knows.
+	 *
+	 * @param array    $line Line.
+	 * @param string[] $bots Its bots.
+	 * @param string   $day  First day.
+	 * @return string[]
+	 */
+	private function pages( array $line, array $bots, string $day ): array {
+		if ( $line['later'] || $line['refused'] === $line['from_log'] || 'engines' === Catalog::BOTS[ $bots[0] ]['group'] ) {
+			return array();
+		}
+		return $this->store->refused_pages( $bots[0], $day, self::MAX_PAGES );
+	}
+
+	/**
+	 * The memory limit of a normal visit in bytes. WordPress raises the limit in the admin area, so
+	 * ini_get() would give another one here. Site Health keeps the value from before that.
+	 *
+	 * @return int -1 for no limit, 0 when we do not know it.
+	 */
+	private static function memory_of_a_visit(): int {
+		$limit = class_exists( 'WP_Site_Health', false ) ? \WP_Site_Health::get_instance()->php_memory_limit : '';
+		return is_string( $limit ) ? wp_convert_hr_to_bytes( $limit ) : 0;
+	}
+}
