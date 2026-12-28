@@ -133,12 +133,14 @@ class Check {
 	/**
 	 * Turn the check off and delete the counts. The choices of the owner and the lists stay.
 	 * The option goes first, so that no other request brings the rest back. When it cannot be
-	 * deleted, the check is still on, so the counts stay.
+	 * deleted, the check is still on, so the counts stay. When it is gone from the table, an object cache can still
+	 * hold an old list with it. delete_option() leaves that list alone when it finds no row, so we clear it.
 	 */
 	public function turn_off(): void {
 		delete_option( self::OPTION );
 		$this->deactivate();
 		if ( '' === $this->stored_option() ) {
+			wp_cache_delete( 'alloptions', 'options' );
 			$this->store->drop();
 		}
 	}

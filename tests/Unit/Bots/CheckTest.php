@@ -288,6 +288,17 @@ class CheckTest extends TestCase {
 		$this->assertSame( array( 'DROP TABLE IF EXISTS wp_genready_bot_visits' ), $this->db->starting( 'DROP' ) );
 	}
 
+	// Another request wrote its old list back into the object cache. delete_option() finds no row and leaves the list alone.
+	public function test_turn_off_clears_an_old_list_of_options_in_memory(): void {
+		$check = $this->turned_on();
+		unset( $this->options[ Check::OPTION ] );
+		$this->loaded = array( Check::OPTION => '1' );
+		Monkey\Functions\when( 'delete_option' )->justReturn( false );
+		$this->assertTrue( $check->is_on() );
+		$check->turn_off();
+		$this->assertFalse( $check->is_on(), 'The counts are gone, so the check must not say that they are still there.' );
+	}
+
 	public function test_turn_off_keeps_the_counts_when_the_option_stays(): void {
 		$check                  = $this->turned_on();
 		$this->options_writable = false;
