@@ -215,7 +215,7 @@ class ReportLinesTest extends ReportTestCase {
 
 	public function test_without_an_early_wordfence_the_log_is_not_read(): void {
 		$this->refusals( 'Googlebot', 5, 'wordfence' );
-		$this->wordfence->answer = array( 'rows' => array( $this->wordfence_row( 'Googlebot', 9, 403 ) ), 'proxy' => 0, 'oldest' => 1 );
+		$this->wordfence->answer = array( 'rows' => array( $this->wordfence_row( 'Googlebot', 9, 403 ) ), 'proxy' => array(), 'oldest' => 1 );
 		$this->assertSame( 5, $this->data()['refused'][0]['refused'] );
 		$this->assertSame( array(), $this->wordfence->reads );
 	}

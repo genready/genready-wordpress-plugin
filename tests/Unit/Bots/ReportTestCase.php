@@ -143,7 +143,7 @@ abstract class ReportTestCase extends TestCase {
 	/** Wordfence runs early and its log has these rows. */
 	protected function wordfence_log( array $rows, array $changes = array() ): void {
 		$this->early( 'wordfence', 'wordfence-waf.php' );
-		$this->wordfence->answer = array_merge( array( 'rows' => $rows, 'proxy' => 0, 'oldest' => self::SINCE - 86400 ), $changes );
+		$this->wordfence->answer = array_merge( array( 'rows' => $rows, 'proxy' => array(), 'oldest' => self::SINCE - 86400 ), $changes );
 	}
 
 	protected function wordfence_row( string $bot, int $count, int $status = 503, string $reason = 'IP Range not allowed' ): array {
@@ -152,11 +152,16 @@ abstract class ReportTestCase extends TestCase {
 
 	/** The answer of the log of All In One Security. */
 	protected function aios_log( array $rows, array $changes = array() ): void {
-		$this->aios->answer = array_merge( array( 'rows' => $rows, 'proxy' => 0, 'oldest' => self::SINCE - 86400 ), $changes );
+		$this->aios->answer = array_merge( array( 'rows' => $rows, 'proxy' => array(), 'oldest' => self::SINCE - 86400 ), $changes );
 	}
 
 	protected function aios_row( string $list, int $count, string $rule = 'Block fake Googlebots' ): array {
 		return array( 'list' => $list, 'count' => $count, 'rule' => $rule, 'last_at' => self::NOW - 60 );
+	}
+
+	/** Rows of a log with the address of a proxy. */
+	protected function proxy_rows( int $count, string $kind = 'cloudflare', array $rules = array( 'Block request strings' => 4 ) ): array {
+		return array( 'kind' => $kind, 'count' => $count, 'last_at' => self::NOW - 60, 'rules' => $rules );
 	}
 
 	/** The line with this key, from any of the three groups. */

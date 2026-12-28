@@ -10,12 +10,19 @@
 
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- included inside Page::view(); these variables are local.
 
+use GenReady\Bots\FixSteps;
 use GenReady\Bots\Texts;
 
 defined( 'ABSPATH' ) || exit;
 
 $data      = $view['data'];
 $gaps      = Texts::gaps( $data );
+$proxies   = array_filter(
+	$data['proxy'],
+	function ( $proxy ) {
+		return ! $proxy['counted'];
+	}
+);
 $has_lines = $data['refused'] || $data['training'] || $data['on_purpose'];
 // Without the counts we do not know if a bot came.
 $is_counted = $data['on'] && '' === $data['problem'] && ! array_intersect( array( 'counts', 'lines' ), $data['failed'] );
@@ -83,12 +90,29 @@ if ( $rules ) {
 		<p><?php esc_html_e( 'The check is on, but we have not seen an AI bot yet. The first visit can take some days, so come back later.', 'genready' ); ?></p>
 	</div>
 <?php endif; ?>
-<?php if ( $gaps ) : ?>
+<?php if ( $gaps || $proxies ) : ?>
 	<div class="genready-bots__gaps">
 		<p><strong><?php esc_html_e( 'Refusals can be missing here', 'genready' ); ?></strong></p>
 		<ul class="genready-bots__list">
 			<?php foreach ( $gaps as $gap ) : ?>
 				<li><?php echo esc_html( $gap ); ?></li>
+			<?php endforeach; ?>
+			<?php foreach ( $proxies as $proxy ) : ?>
+				<li>
+					<?php foreach ( Texts::proxy( $proxy ) as $text ) : ?>
+						<p><?php echo esc_html( $text ); ?></p>
+					<?php endforeach; ?>
+					<details class="genready-bots__fix">
+						<?php /* translators: %s: name of a plugin. Only screen readers say it, after "How to fix". */ ?>
+						<summary><?php esc_html_e( 'How to fix', 'genready' ); ?><span class="screen-reader-text"> <?php echo esc_html( sprintf( __( '(the address that %s sees)', 'genready' ), $proxy['name'] ) ); ?></span></summary>
+						<ol>
+							<?php foreach ( FixSteps::address( $proxy['slug'], $proxy['kind'] ) as $step ) : ?>
+								<li><?php echo esc_html( $step ); ?></li>
+							<?php endforeach; ?>
+							<li><?php esc_html_e( 'Come back to this tab after some days. We can then tell which AI bots it refuses.', 'genready' ); ?></li>
+						</ol>
+					</details>
+				</li>
 			<?php endforeach; ?>
 		</ul>
 	</div>

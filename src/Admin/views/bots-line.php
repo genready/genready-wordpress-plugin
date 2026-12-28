@@ -3,7 +3,7 @@
  * One refused bot on the tab "AI bots".
  *
  * Included from Page::view(), so every variable here is local to that method.
- * $view: line (from Report::data()), early (its early firewalls), now (Unix time).
+ * $view: line, early and proxy (all from Report::data()), now (Unix time).
  *
  * @package GenReady
  */
@@ -19,6 +19,7 @@ $line   = $view['line'];
 $label  = $line['label'];
 $causes = array_slice( $line['by'], 0, 3 ); // Most refusals first. A log can name many rules.
 $log    = Texts::from_log( $line, $view['early'] );
+$proxy  = Texts::hiding_proxy( $line, $view['proxy'] );
 
 /* translators: %s: name of a bot. */
 $heading = sprintf( $line['later'] ? __( 'Your site tells %s to come back later', 'genready' ) : __( 'Your site refuses %s', 'genready' ), $label );
@@ -59,6 +60,9 @@ $done = sprintf( __( '%s is now in the list "You block these on purpose".', 'gen
 	<?php if ( $line['last_at'] > 0 ) : ?>
 		<p><?php echo esc_html( Texts::last_refused( $line['last_at'], $view['now'] ) ); ?></p>
 	<?php endif; ?>
+	<?php foreach ( null === $proxy ? array() : Texts::hidden_rule( $line, $proxy ) as $text ) : ?>
+		<p class="genready-bots__quiet"><?php echo esc_html( $text ); ?></p>
+	<?php endforeach; ?>
 	<?php if ( '' !== $log ) : ?>
 		<p class="genready-bots__quiet"><?php echo esc_html( $log ); ?></p>
 	<?php endif; ?>
@@ -71,7 +75,7 @@ $done = sprintf( __( '%s is now in the list "You block these on purpose".', 'gen
 					<h4><?php echo esc_html( Texts::cause( $cause ) ); ?></h4>
 				<?php endif; ?>
 				<ol>
-					<?php foreach ( FixSteps::steps( $cause['slug'], $cause['rule'], $line['later'], $cause['name'] ) as $step ) : ?>
+					<?php foreach ( FixSteps::steps( $cause['slug'], $cause['rule'], $line['later'], $cause['name'], $proxy['kind'] ?? '' ) as $step ) : ?>
 						<li><?php echo esc_html( $step ); ?></li>
 					<?php endforeach; ?>
 				</ol>

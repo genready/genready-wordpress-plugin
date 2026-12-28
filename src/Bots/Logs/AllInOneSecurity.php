@@ -94,7 +94,7 @@ class AllInOneSecurity extends Log {
 			'ip'   => in_array( $rule, array_merge( self::NO_PAGE_RULES, self::NO_BOT_RULES ), true ) ? '' : IpRanges::canonical( $row['ip'] ?? null ),
 			'bot'  => '',
 			'key'  => $rule,
-			'text' => '',
+			'text' => $rule,
 		);
 	}
 

@@ -54,6 +54,11 @@ class FixStepsTest extends TestCase {
 		foreach ( AllInOneSecurity::NO_PAGE_RULES as $rule ) {
 			$lists[] = FixSteps::steps( self::AIOS, $rule, false );
 		}
+		foreach ( array( 'cloudflare', 'server', 'loopback' ) as $kind ) {
+			$lists[] = FixSteps::address( self::AIOS, $kind );
+			$lists[] = FixSteps::address( 'wordfence', $kind );
+			$lists[] = FixSteps::steps( self::AIOS, '', false, '', $kind );
+		}
 		return $lists;
 	}
 
@@ -175,6 +180,30 @@ class FixStepsTest extends TestCase {
 			$text = self::text( self::AIOS, $rule );
 			$this->assertLessThan( stripos( $text, 'turn off only' ), strpos( $text, 'login page' ), $rule );
 		}
+	}
+
+	/** The steps for a plugin that sees the address of a proxy. */
+	public function test_the_address_setting_is_the_first_step(): void {
+		$cloudflare = FixSteps::address( self::AIOS, 'cloudflare' );
+		$this->assertSame( 'Open AIOS, Settings, and click the tab Advanced settings.', $cloudflare[0] );
+		$this->assertStringContainsString( '"HTTP_CF_CONNECTING_IP"', $cloudflare[1] );
+		$this->assertStringContainsString( 'only if every visit comes through Cloudflare', $cloudflare[1] );
+		$this->assertSame( 'Click Save settings.', $cloudflare[2] );
+		foreach ( array( 'server', 'loopback' ) as $kind ) {
+			$this->assertStringContainsString( 'Ask your host', FixSteps::address( self::AIOS, $kind )[1] );
+			$this->assertStringNotContainsString( 'HTTP_CF', implode( ' ', FixSteps::address( self::AIOS, $kind ) ) );
+		}
+		$wordfence = FixSteps::address( 'wordfence', 'cloudflare' );
+		$this->assertStringContainsString( '"How does Wordfence get IPs"', $wordfence[0] );
+		$this->assertStringContainsString( '"Use the Cloudflare"', $wordfence[1] );
+		$this->assertStringContainsString( 'Ask your host', FixSteps::address( 'wordfence', 'server' )[1] );
+	}
+
+	public function test_a_refusal_without_a_rule_starts_with_the_address_setting(): void {
+		$steps = FixSteps::steps( self::AIOS, '', false, '', 'cloudflare' );
+		$this->assertSame( FixSteps::address( self::AIOS, 'cloudflare' ), array_slice( $steps, 0, 3 ) );
+		$this->assertStringContainsString( 'name the rule', $steps[3] );
+		$this->assertStringNotContainsStringIgnoringCase( 'turn off', implode( ' ', $steps ) );
 	}
 
 	public function test_a_reason_of_wordfence_leads_to_its_setting(): void {

@@ -160,6 +160,43 @@ class BotsViewTest extends TestCase {
 		}
 	}
 
+	public function test_an_early_plugin_behind_cloudflare_is_a_gap_with_steps(): void {
+		$text = $this->text( array( 'visits' => 20, 'clear' => array( 'ChatGPT' ), 'proxy' => array( $this->screen_proxy( array( 'rules' => array( 'Block fake Googlebots', 'Block request strings' ), 'googlebots' => 9 ) ) ) ) );
+		$this->assertStringContainsString( 'Refusals can be missing here All-In-One Security (AIOS) refused 13 visits', $text );
+		$this->assertStringContainsString( 'this rule can refuse the real Googlebot too', $text );
+		$this->assertStringContainsString( 'How to fix (the address that All-In-One Security (AIOS) sees) Open AIOS, Settings', $text );
+		$this->assertStringNotContainsString( 'urn off "Block', $text );
+	}
+
+	// The recorder sees every refusal of a plugin inside WordPress. Only the name of the rule is missing.
+	public function test_a_plugin_inside_wordpress_behind_cloudflare_is_no_gap(): void {
+		$by    = array( $this->screen_cause( 'all-in-one-wp-security-and-firewall', 'All-In-One Security (AIOS)' ) );
+		$proxy = array( $this->screen_proxy( array( 'counted' => true, 'rules' => array( 'Block fake Googlebots' ), 'googlebots' => 4 ) ) );
+		$text  = $this->text( array( 'visits' => 304, 'refused' => array( $this->screen_line( array( 'by' => $by ) ) ), 'proxy' => $proxy ) );
+		$this->assertStringNotContainsString( 'Refusals can be missing', $text );
+		$this->assertStringContainsString( 'We count the refusals of All-In-One Security (AIOS) ourselves.', $text );
+		$this->assertStringContainsString( 'cannot give the rule for each bot', $text );
+		$this->assertStringContainsString( 'this rule can refuse the real Googlebot too', $text );
+		$this->assertStringContainsString( 'How to fix (Your site refuses Googlebot) Open AIOS, Settings', $text );
+		$bing = $this->text( array( 'visits' => 304, 'refused' => array( $this->screen_line( array( 'by' => $by, 'key' => 'bingbot', 'label' => 'Bingbot', 'names' => array( 'bingbot' ) ) ) ), 'proxy' => $proxy ) );
+		$this->assertStringContainsString( 'We count the refusals', $bing );
+		$this->assertStringNotContainsString( 'real Googlebot', $bing );
+	}
+
+	public function test_the_address_is_no_answer_for_a_line_with_a_rule_or_another_cause(): void {
+		$aios  = 'all-in-one-wp-security-and-firewall';
+		$proxy = array( $this->screen_proxy( array( 'counted' => true ) ) );
+		$lines = array(
+			array( 'by' => array( $this->screen_cause( $aios, 'AIOS', 'Blocked IPs' ) ) ),
+			array( 'by' => array( $this->screen_cause( 'alpha', 'Alpha' ) ) ),
+			array( 'by' => array( $this->screen_cause( $aios, 'AIOS' ) ), 'later' => true, 'status' => 503 ),
+			array( 'by' => array( $this->screen_cause( $aios, 'AIOS' ) ), 'status' => 401 ),
+		);
+		foreach ( $lines as $line ) {
+			$this->assertStringNotContainsString( 'We count the refusals', $this->text( array( 'refused' => array( $this->screen_line( $line ) ), 'proxy' => $proxy ) ) );
+		}
+	}
+
 	public function test_a_refusal_line(): void {
 		$html = $this->html(
 			array(
@@ -228,10 +265,10 @@ class BotsViewTest extends TestCase {
 		$shared = array( 'key' => 'list:oai-searchbot+gptbot', 'label' => 'OpenAI (OAI-SearchBot or GPTBot)', 'names' => array( 'OAI-SearchBot', 'GPTBot' ), 'could_be' => array( 'OpenAI', 'GPTBot' ), 'shared' => true, 'total' => null, 'read' => null );
 		$text   = $this->text( array( 'refused' => array( $this->screen_line( $shared ) ), 'unsure' => array( 'OpenAI', 'GPTBot' ) ) );
 		$this->assertStringContainsString( 'Your site refuses OpenAI (OAI-SearchBot or GPTBot)', $text );
-		$this->assertStringContainsString( 'These bots use the same addresses, and the log does not say which one it was. If you block one of them on purpose, it can be that one.', $text );
+		$this->assertStringContainsString( 'These bots use the same addresses, and the log does not say which one it was. If you block one of them on purpose and it was that one, nothing is wrong.', $text );
 		$this->assertStringNotContainsString( 'Not sure', $text );
 		$text = $this->text( array( 'refused' => array( $this->screen_line( array_merge( $shared, array( 'chosen' => array( 'GPTBot' ) ) ) ) ) ) );
-		$this->assertStringContainsString( 'which one it was. You block GPTBot on purpose, so it can be that one.', $text );
+		$this->assertStringContainsString( 'which one it was. You block GPTBot on purpose. If it was that one, nothing is wrong.', $text );
 		$this->assertStringNotContainsString( 'If you block one of them', $text );
 	}
 
@@ -275,7 +312,7 @@ class BotsViewTest extends TestCase {
 				'no_list'       => array( 'Meta', 'ByteDance' ),
 				'server_errors' => array( array( 'label' => 'Googlebot', 'count' => 1050 ) ),
 				'unconfirmed'   => 21,
-				'proxy'         => array( array( 'slug' => 'wordfence', 'name' => 'Wordfence', 'count' => 40 ) ),
+				'proxy'         => array( $this->screen_proxy( array( 'slug' => 'wordfence', 'name' => 'Wordfence', 'count' => 40 ) ) ),
 			)
 		);
 		$this->assertStringContainsString( 'Came, but got no page Apple It got', $text );
@@ -387,7 +424,7 @@ class BotsViewTest extends TestCase {
 					'on_purpose' => array( $line ),
 					'rules'      => array( $this->screen_rule( array( 'text' => self::XSS, 'by' => self::XSS ) ), $this->screen_rule( array( 'text' => self::XSS, 'by' => self::XSS, 'warn' => false ) ) ),
 					'early'      => array( $this->screen_tool( array( 'name' => self::XSS ) ), $this->screen_tool( array( 'slug' => '', 'file' => self::XSS, 'log_read' => false ) ) ),
-					'proxy'      => array( array( 'slug' => 'wordfence', 'name' => self::XSS, 'count' => 1 ) ),
+					'proxy'      => array( $this->screen_proxy( array( 'name' => self::XSS, 'rules' => array( self::XSS ) ) ) ),
 					'caches'     => array( self::XSS ),
 				)
 			);

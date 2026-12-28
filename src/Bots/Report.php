@@ -32,6 +32,19 @@ class Report {
 	const AIOS       = 'all-in-one-wp-security-and-firewall';
 	const DAY_LENGTH = 86400;
 
+	/** Most rules that the screen names for the address of a proxy. */
+	const MAX_RULES = 3;
+
+	/** Rule of All-In-One Security that tests each visitor with the name Googlebot by its address. */
+	const FAKE_GOOGLEBOTS = 'Block fake Googlebots';
+
+	/**
+	 * A program in front on the same server. For these two addresses, All-In-One Security asks a service for the
+	 * public address of the server and logs that one, which we cannot tell from an unknown visitor.
+	 */
+	const LOOPBACK      = array( '127.0.0.1', '::1' );
+	const KIND_LOOPBACK = 'loopback';
+
 	/**
 	 * A site with this memory limit or less often loses counts. start.php records nothing when less than
 	 * 12 MB are free. 40 MB is what WordPress itself takes when nobody sets a limit. It leaves 28 MB for WordPress,
@@ -110,8 +123,9 @@ class Report {
 	 * @param Wordfence        $wordfence Log of Wordfence.
 	 * @param AllInOneSecurity $aios      Log of All In One Security.
 	 * @param Caches           $caches    Page caches.
-	 * @param array            $site      included (get_included_files()), abspath, plugins_dir, software (SERVER_SOFTWARE)
-	 *                                    and memory (limit of a normal visit in bytes, -1 for none, 0 for not known).
+	 * @param array            $site      included (get_included_files()), abspath, plugins_dir, software (SERVER_SOFTWARE),
+	 *                                    memory (limit of a normal visit in bytes, -1 for none, 0 for not known) and
+	 *                                    loopback (whether this request comes from the server itself, default false).
 	 */
 	public function __construct( Check $check, VisitStore $store, ServerRules $rules, EarlyFirewall $firewall, Wordfence $wordfence, AllInOneSecurity $aios, Caches $caches, array $site ) {
 		$this->check     = $check;
@@ -136,6 +150,7 @@ class Report {
 			'plugins_dir' => WP_PLUGIN_DIR,
 			'software'    => isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '',
 			'memory'      => self::memory_of_a_visit(),
+			'loopback'    => isset( $_SERVER['REMOTE_ADDR'] ) && in_array( sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ), self::LOOPBACK, true ),
 		);
 		return new self( Check::create(), new VisitStore(), new ServerRules(), new EarlyFirewall(), new Wordfence( $lists ), new AllInOneSecurity( $lists ), new Caches(), $site );
 	}
@@ -165,7 +180,7 @@ class Report {
 	 *               Tally::without_line(); all empty when the check does not count), unsure (labels, see
 	 *               Tally::unsure()), server_errors (see Tally::server_errors()), rules,
 	 *               rules_readable and rules_incomplete (see RuleList), early (EarlyFirewall::find() with name, log_read, log_since (0: the
-	 *               log covers the window), log_empty and learning), proxy (slug, name, count), caches, unconfirmed,
+	 *               log covers the window), log_empty and learning), proxy (see with_proxy()), caches, unconfirmed,
 	 *               low_memory and failed.
 	 */
 	public function data( int $now ): array {
@@ -371,7 +386,7 @@ class Report {
 		}
 		$tally->join_wordfence( self::WORDFENCE, $log['rows'] );
 		$data['early'][ $place ] = self::with_log( $data['early'][ $place ], $log, $start );
-		$data['proxy']           = $this->with_proxy( $data['proxy'], self::WORDFENCE, $log );
+		$data['proxy']           = $this->with_proxy( $data['proxy'], self::WORDFENCE, $log['proxy'], false );
 		return $data;
 	}
 
@@ -400,7 +415,16 @@ class Report {
 		if ( $is_early ) {
 			$data['early'][ $place ] = self::with_log( $data['early'][ $place ], $log, $start );
 		}
-		$data['proxy'] = $this->with_proxy( $data['proxy'], self::AIOS, $log );
+		$proxies = $log['proxy'];
+		if ( $is_early && ! empty( $this->site['loopback'] ) && ! $proxies && ! $log['rows'] && $log['oldest'] > 0 ) {
+			$proxies[] = array(
+				'kind'    => self::KIND_LOOPBACK,
+				'count'   => 0,
+				'last_at' => 0,
+				'rules'   => array(),
+			);
+		}
+		$data['proxy'] = $this->with_proxy( $data['proxy'], self::AIOS, $proxies, ! $is_early );
 		return $data;
 	}
 
@@ -425,20 +449,28 @@ class Report {
 	/**
 	 * Add the refusals that a log saw with the address of a proxy.
 	 *
-	 * @param array[] $proxy List.
-	 * @param string  $slug  Plugin folder.
-	 * @param array   $log   Result of the reader.
-	 * @return array[]
+	 * @param array[] $found   The rows until now.
+	 * @param string  $slug    Plugin folder.
+	 * @param array[] $proxies The proxies of the log, see Logs\Log::read(), or one with KIND_LOOPBACK.
+	 * @param bool    $counted Whether the recorder counts these refusals too, with the right address.
+	 * @return array[] slug, name, kind (Log::CLOUDFLARE, Log::SERVER or KIND_LOOPBACK), count, last_at, rules (names or
+	 *                 reasons, most refusals first, at most MAX_RULES), googlebots (refusals of the rule FAKE_GOOGLEBOTS) and
+	 *                 counted.
 	 */
-	private function with_proxy( array $proxy, string $slug, array $log ): array {
-		if ( $log['proxy'] > 0 ) {
-			$proxy[] = array(
-				'slug'  => $slug,
-				'name'  => $this->names->name( $slug ),
-				'count' => $log['proxy'],
+	private function with_proxy( array $found, string $slug, array $proxies, bool $counted ): array {
+		foreach ( $proxies as $proxy ) {
+			$found[] = array(
+				'slug'       => $slug,
+				'name'       => $this->names->name( $slug ),
+				'kind'       => $proxy['kind'],
+				'count'      => $proxy['count'],
+				'last_at'    => $proxy['last_at'],
+				'rules'      => array_map( 'strval', array_slice( array_keys( $proxy['rules'] ), 0, self::MAX_RULES ) ),
+				'googlebots' => self::AIOS === $slug ? ( $proxy['rules'][ self::FAKE_GOOGLEBOTS ] ?? 0 ) : 0,
+				'counted'    => $counted,
 			);
 		}
-		return $proxy;
+		return $found;
 	}
 
 	/**

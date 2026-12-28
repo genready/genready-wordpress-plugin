@@ -27,6 +27,8 @@ all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_tools&tab=visitor-lo
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_tools&tab=visitor-lockout	Enable maintenance mode
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_settings&tab=advanced-settings	Advanced settings
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_settings&tab=advanced-settings	IP address detection settings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_settings&tab=advanced-settings	HTTP_CF_CONNECTING_IP
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_settings&tab=advanced-settings	Save settings
 wordfence	admin.php?page=WordfenceWAF	Blocking
 wordfence	admin.php?page=WordfenceWAF	All Firewall Options
 wordfence	admin.php?page=WordfenceWAF	Current blocks
@@ -45,6 +47,7 @@ wordfence	admin.php?page=WordfenceTools&subpage=livetraffic	Live Traffic
 wordfence	admin.php?page=WordfenceTools&subpage=livetraffic	Add Param to Firewall Allowlist
 wordfence	admin.php?page=WordfenceOptions	All Options
 wordfence	admin.php?page=WordfenceOptions	How does Wordfence get IPs
+wordfence	admin.php?page=WordfenceOptions	Use the Cloudflare
 better-wp-security	admin.php?page=itsec-firewall	Logs
 better-wp-security	admin.php?page=itsec-firewall	IP Management
 better-wp-security	admin.php?page=itsec-firewall	Active Lockouts

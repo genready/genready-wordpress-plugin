@@ -138,7 +138,7 @@ class LogsTest extends TestCase {
 			$this->wf_row( $cl, 'ClaudeBot' ),
 		);
 		$result = $this->wordfence()->read( $this->since() );
-		$this->assertSame( 0, $result['proxy'] );
+		$this->assertSame( array(), $result['proxy'] );
 		$this->assertSame( self::NOW - 3 * 86400, $result['oldest'] );
 		$this->assertSame(
 			array(
@@ -196,7 +196,7 @@ class LogsTest extends TestCase {
 		$result = $this->wordfence()->read( $this->since() );
 		$this->assertCount( 1, $result['rows'] );
 		$this->assertSame( 1, $result['rows'][0]['count'] );
-		$this->assertSame( 0, $result['proxy'] );
+		$this->assertSame( array(), $result['proxy'] );
 	}
 
 	public function test_learned_and_logged_rows_are_no_refusals(): void {
@@ -223,7 +223,8 @@ class LogsTest extends TestCase {
 		);
 		$result = $this->wordfence()->read( $this->since() );
 		$this->assertSame( array(), $result['rows'] );
-		$this->assertSame( 3, $result['proxy'], 'Only the rows with a bot name count.' );
+		$this->assertSame( 3, array_sum( array_column( $result['proxy'], 'count' ) ), 'Only the rows with a bot name count.' );
+		$this->assertSame( array( 'UA/Referrer/IP Range not allowed' => $result['proxy'][0]['count'] ), $result['proxy'][0]['rules'] );
 	}
 
 	public function test_action_data_is_never_read(): void {
@@ -365,7 +366,7 @@ class LogsTest extends TestCase {
 			$this->aios_row( $gpt, 'Block fake Googlebots', self::NOW - 40 ),
 		);
 		$result = $this->aios()->read( $this->since() );
-		$this->assertSame( 0, $result['proxy'] );
+		$this->assertSame( array(), $result['proxy'] );
 		$this->assertSame( self::NOW - 5 * 86400, $result['oldest'] );
 		$this->assertSame(
 			array(
@@ -398,7 +399,7 @@ class LogsTest extends TestCase {
 			$this->db->log_rows[] = $this->aios_row( $this->on_list( 'anthropic' ), $rule );
 			$this->db->log_rows[] = $this->aios_row( '192.168.1.4', $rule );
 		}
-		$this->assertSame( array( 'rows' => array(), 'proxy' => 0, 'oldest' => self::NOW - 86400 ), $this->aios()->read( $this->since() ) );
+		$this->assertSame( array( 'rows' => array(), 'proxy' => array(), 'oldest' => self::NOW - 86400 ), $this->aios()->read( $this->since() ) );
 		$this->db->log_rows[] = $this->aios_row( $this->on_list( 'anthropic' ), 'Blocked IPs' );
 		$this->assertSame( array( 'Blocked IPs' ), array_column( $this->aios()->read( $this->since() )['rows'], 'rule' ) );
 	}
@@ -432,7 +433,7 @@ class LogsTest extends TestCase {
 	public function test_a_log_full_of_login_rows_is_still_read(): void {
 		$this->db->oldest   = (string) ( self::NOW - 86400 );
 		$this->db->log_rows = array_fill( 0, 5000, $this->aios_row( $this->on_list( 'anthropic' ), 'Cookie based prevent bruteforce', self::NOW - 60 ) );
-		$this->assertSame( array( 'rows' => array(), 'proxy' => 0, 'oldest' => self::NOW - 60 ), $this->aios()->read( $this->since() ) );
+		$this->assertSame( array( 'rows' => array(), 'proxy' => array(), 'oldest' => self::NOW - 60 ), $this->aios()->read( $this->since() ) );
 	}
 
 	public function test_an_address_on_no_list_is_dropped(): void {
@@ -440,7 +441,7 @@ class LogsTest extends TestCase {
 		$this->db->log_rows = array( $this->aios_row( self::PLAIN, 'Block fake Googlebots' ), $this->aios_row( '', 'x' ), $this->aios_row( 'not an address', 'x' ) );
 		$result             = $this->aios()->read( $this->since() );
 		$this->assertSame( array(), $result['rows'] );
-		$this->assertSame( 0, $result['proxy'] );
+		$this->assertSame( array(), $result['proxy'] );
 	}
 
 	public function test_aios_a_private_or_cloudflare_address_counts_as_proxy(): void {
@@ -452,8 +453,26 @@ class LogsTest extends TestCase {
 			$this->aios_row( $this->on_list( 'gptbot' ), 'Rule' ),
 		);
 		$result = $this->aios()->read( $this->since() );
-		$this->assertSame( 3, $result['proxy'], 'There is no user agent: every such row counts.' );
+		$this->assertSame( array( 'server' => 2, 'cloudflare' => 1 ), array_column( $result['proxy'], 'count', 'kind' ), 'There is no user agent: every such row counts.' );
 		$this->assertCount( 1, $result['rows'] );
+	}
+
+	public function test_the_rows_of_a_proxy_keep_their_rules_and_the_last_time(): void {
+		$this->db->oldest   = (string) ( self::NOW - 86400 );
+		$this->db->log_rows = array(
+			$this->aios_row( $this->cloudflare(), 'Block request strings', self::NOW - 10 ),
+			$this->aios_row( $this->cloudflare(), 'Block fake Googlebots', self::NOW - 20 ),
+			$this->aios_row( '10.0.0.1', '', self::NOW - 25 ),
+			$this->aios_row( $this->cloudflare(), 'Block fake Googlebots', self::NOW - 30 ),
+			$this->aios_row( $this->cloudflare(), 'Proxy comment posting', self::NOW - 1 ),
+		);
+		$this->assertSame(
+			array(
+				array( 'kind' => 'cloudflare', 'count' => 3, 'last_at' => self::NOW - 10, 'rules' => array( 'Block fake Googlebots' => 2, 'Block request strings' => 1 ) ),
+				array( 'kind' => 'server', 'count' => 1, 'last_at' => self::NOW - 25, 'rules' => array() ),
+			),
+			$this->aios()->read( $this->since() )['proxy']
+		);
 	}
 
 	public function test_broken_details_json_gives_an_empty_rule(): void {
@@ -511,7 +530,7 @@ class LogsTest extends TestCase {
 		$this->db->oldest = null;
 		$empty            = array(
 			'rows'   => array(),
-			'proxy'  => 0,
+			'proxy'  => array(),
 			'oldest' => 0,
 		);
 		$this->assertSame( $empty, $this->wordfence()->read( $this->since() ) );
@@ -715,7 +734,7 @@ class LogsTest extends TestCase {
 		$this->assertSame(
 			array(
 				'rows'   => array(),
-				'proxy'  => 0,
+				'proxy'  => array(),
 				'oldest' => 0,
 			),
 			$reader->read( $this->since() )

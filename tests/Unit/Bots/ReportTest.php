@@ -237,9 +237,41 @@ class ReportTest extends ReportTestCase {
 
 	public function test_the_refusals_with_the_address_of_a_proxy(): void {
 		$this->early( self::AIOS );
-		$this->aios_log( array(), array( 'proxy' => 40 ) );
+		$rules = array( 'Block fake Googlebots' => 20, 'Block request strings' => 10, 'Bad query strings' => 6, 'Blocked IPs' => 4 );
+		$this->aios_log( array(), array( 'proxy' => array( $this->proxy_rows( 40, 'cloudflare', $rules ) ) ) );
 		$this->wordfence_log( array() );
-		$this->assertSame( array( array( 'slug' => self::AIOS, 'name' => 'All-In-One Security (AIOS)', 'count' => 40 ) ), $this->data()['proxy'] );
+		$want = array(
+			'slug'       => self::AIOS,
+			'name'       => 'All-In-One Security (AIOS)',
+			'kind'       => 'cloudflare',
+			'count'      => 40,
+			'last_at'    => self::NOW - 60,
+			'rules'      => array( 'Block fake Googlebots', 'Block request strings', 'Bad query strings' ),
+			'googlebots' => 20,
+			'counted'    => false,
+		);
+		$this->assertSame( array( $want ), $this->data()['proxy'] );
+	}
+
+	public function test_inside_wordpress_the_refusals_behind_a_proxy_are_counted(): void {
+		$this->refusals( 'Googlebot', 4, self::AIOS );
+		$this->aios_log( array(), array( 'proxy' => array( $this->proxy_rows( 13 ) ) ) );
+		$this->assertSame( array( true ), array_column( $this->data()['proxy'], 'counted' ) );
+	}
+
+	// All In One Security then logs the public address of the server, which is on no list and is no proxy that we know.
+	public function test_a_program_in_front_on_the_same_server(): void {
+		$this->site['loopback'] = true;
+		$this->aios_log( array() );
+		$this->assertSame( array(), $this->data()['proxy'], 'Not early: the recorder sees the refusals.' );
+		$this->early( self::AIOS );
+		$this->assertSame( array( 'loopback' ), array_column( $this->data()['proxy'], 'kind' ) );
+		$this->aios_log( array( $this->aios_row( 'googlebot', 2 ) ) );
+		$this->assertSame( array(), $this->data()['proxy'], 'The log has the addresses of bots, so the setting is right.' );
+		$this->aios_log( array(), array( 'proxy' => array( $this->proxy_rows( 13 ) ) ) );
+		$this->assertSame( array( 'cloudflare' ), array_column( $this->data()['proxy'], 'kind' ) );
+		$this->aios_log( array(), array( 'oldest' => 0 ) );
+		$this->assertSame( array(), $this->data()['proxy'], 'An empty log hides nothing.' );
 	}
 
 	public function test_no_address_leaves_the_real_readers(): void {

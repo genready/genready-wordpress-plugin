@@ -78,6 +78,7 @@ $problems = array(
 			$line_view = array(
 				'line'  => $line,
 				'early' => $data['early'],
+				'proxy' => $data['proxy'],
 				'now'   => $view['now'],
 			);
 			echo Page::view( 'bots-line', $line_view ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the view escapes every value.

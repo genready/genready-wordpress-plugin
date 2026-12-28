@@ -117,6 +117,23 @@ trait BotsScreen {
 		);
 	}
 
+	/** Refusals that a log saw with the address of a proxy. */
+	private function screen_proxy( array $changes = array() ): array {
+		return array_merge(
+			array(
+				'slug'       => 'all-in-one-wp-security-and-firewall',
+				'name'       => 'All-In-One Security (AIOS)',
+				'kind'       => 'cloudflare',
+				'count'      => 13,
+				'last_at'    => $this->now - 3600,
+				'rules'      => array( 'Block request strings' ),
+				'googlebots' => 0,
+				'counted'    => false,
+			),
+			$changes
+		);
+	}
+
 	private function screen_rule( array $changes = array() ): array {
 		return array_merge(
 			array(

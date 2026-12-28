@@ -46,8 +46,12 @@ abstract class Log {
 	/** Seconds that a row may be ahead of our clock. The clock of the other plugin or of the database server can differ. */
 	const CLOCK_DIFFERENCE = 3600;
 
-	/** The word for a visit that came through a proxy. It cannot be a bot id or a list id. */
-	const PROXY = "\0proxy";
+	/** Start of the word for a visit with the address of a proxy. It cannot be a bot id or a list id. The kind follows. */
+	const PROXY = "\0proxy:";
+
+	/** Kinds of a proxy: an address of Cloudflare, or a private or local one. */
+	const CLOUDFLARE = 'cloudflare';
+	const SERVER     = 'server';
 
 	/**
 	 * Published address lists.
@@ -109,7 +113,7 @@ abstract class Log {
 	 * @param array $row A row of the log.
 	 * @return array|null time (int), ip (string, '' when it is unreadable), bot (id, or ''
 	 *                    when the log has no user agent), key (the part of the group after
-	 *                    the bot or list) and text (reason, or '').
+	 *                    the bot or list) and text (reason or name of the rule, or '').
 	 */
 	abstract protected function visit( array $row ): ?array;
 
@@ -124,11 +128,12 @@ abstract class Log {
 	 * The refusals of the last days.
 	 *
 	 * @param int $since Unix time. Rows before it are not read.
-	 * @return array|null rows (array[]), proxy (int, the visits that came with the address of a
-	 *                    proxy) and oldest (int, Unix time: the log answers from this time on).
+	 * @return array|null rows (array[]), proxy (array[], the visits that came with the address of a proxy, for
+	 *                    each kind: kind, count, last_at and rules, as text => count, most first) and oldest
+	 *                    (int, Unix time: the log answers from this time on).
 	 *                    Null only when the log cannot be read: no table, a missing column, a
 	 *                    failed statement, or no time left for the first row.
-	 *                    A table without rows is a log that can be read: rows is empty, proxy is 0
+	 *                    A table without rows is a log that can be read: rows and proxy are empty
 	 *                    and oldest is 0. Oldest 0 means "the log is empty, so it cannot say from
 	 *                    when it answers".
 	 */
@@ -161,7 +166,7 @@ abstract class Log {
 		if ( 0 === $first ) {
 			return array(
 				'rows'   => array(),
-				'proxy'  => 0,
+				'proxy'  => array(),
 				'oldest' => 0,
 			);
 		}
@@ -220,7 +225,7 @@ abstract class Log {
 		$start      = microtime( true );
 		$groups     = array();
 		$memo       = array();
-		$proxy      = 0;
+		$proxies    = array();
 		$last       = null;
 		$cut        = count( $rows ) >= self::MAX_ROWS;
 		foreach ( $rows as $row ) {
@@ -237,8 +242,8 @@ abstract class Log {
 			}
 			$last = null === $last ? $visit['time'] : min( $last, $visit['time'] );
 			$who  = '' === $visit['ip'] ? '' : $this->who( $visit['ip'], $visit['bot'], $cloudflare, $memo );
-			if ( self::PROXY === $who ) {
-				++$proxy;
+			if ( 0 === strpos( $who, self::PROXY ) ) {
+				$this->add( $proxies, substr( $who, strlen( self::PROXY ) ), array_merge( $visit, array( 'key' => '' ) ) );
 			} elseif ( '' !== $who ) {
 				$this->add( $groups, $who, $visit );
 			}
@@ -248,7 +253,7 @@ abstract class Log {
 		}
 		return array(
 			'rows'   => $this->rows( $groups ),
-			'proxy'  => $proxy,
+			'proxy'  => array_map( array( self::class, 'proxy' ), self::sorted( $proxies ) ),
 			'oldest' => $cut ? (int) $last : $first,
 		);
 	}
@@ -260,13 +265,13 @@ abstract class Log {
 	 * @param string   $bot        Bot id, or '' when the log has no user agent.
 	 * @param string[] $cloudflare Ranges of Cloudflare.
 	 * @param array    $memo       Answers of this read.
-	 * @return string PROXY, a bot id, list ids for Tally::bots_of(), or '' (no bot we can prove).
+	 * @return string PROXY and a kind, a bot id, list ids for Tally::bots_of(), or '' (no bot we can prove).
 	 */
 	private function who( string $ip, string $bot, array $cloudflare, array &$memo ): string {
 		$id = $bot . "\0" . $ip;
 		if ( ! isset( $memo[ $id ] ) ) {
 			if ( VisitorAddress::is_proxy( $ip, $cloudflare ) ) {
-				$memo[ $id ] = self::PROXY;
+				$memo[ $id ] = self::PROXY . ( IpRanges::contains( $cloudflare, $ip ) ? self::CLOUDFLARE : self::SERVER );
 			} elseif ( '' !== $bot ) {
 				$memo[ $id ] = $this->lists->confirms( $bot, $ip ) ? $bot : '';
 			} else {
@@ -303,20 +308,45 @@ abstract class Log {
 	}
 
 	/**
-	 * The rows of the result: most visits first, then the newest, then by name.
+	 * What the visits with the address of one kind of proxy have in common.
+	 *
+	 * @param array $group Group.
+	 */
+	private static function proxy( array $group ): array {
+		arsort( $group['texts'] );
+		return array(
+			'kind'    => $group['who'],
+			'count'   => $group['count'],
+			'last_at' => $group['last_at'],
+			'rules'   => $group['texts'],
+		);
+	}
+
+	/**
+	 * Groups in the order of the result: most visits first, then the newest, then by name.
 	 *
 	 * @param array[] $groups Groups.
 	 * @return array[]
 	 */
-	private function rows( array $groups ): array {
+	private static function sorted( array $groups ): array {
 		usort(
 			$groups,
 			function ( $a, $b ) {
 				return array( $b['count'], $b['last_at'], $a['who'], (string) $a['key'] ) <=> array( $a['count'], $a['last_at'], $b['who'], (string) $b['key'] );
 			}
 		);
+		return $groups;
+	}
+
+	/**
+	 * The rows of the result.
+	 *
+	 * @param array[] $groups Groups.
+	 * @return array[]
+	 */
+	private function rows( array $groups ): array {
 		$rows = array();
-		foreach ( $groups as $group ) {
+		foreach ( self::sorted( $groups ) as $group ) {
 			$group['text'] = self::most_frequent( $group['texts'] );
 			$rows[]        = $this->shape( $group );
 		}

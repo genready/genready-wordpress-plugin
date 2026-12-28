@@ -91,7 +91,7 @@ class TextsTest extends TestCase {
 			array( 'refused' => array( $this->screen_line( array( 'by' => $cause ) ) ) ),
 			array( 'training' => array( $this->screen_line( array( 'by' => $cause ) ) ) ),
 			array( 'on_purpose' => array( $this->screen_line( array( 'by' => $cause ) ) ) ),
-			array( 'proxy' => array( array( 'slug' => 'wordfence', 'name' => 'Wordfence', 'count' => 2 ) ) ),
+			array( 'proxy' => array( $this->screen_proxy( array( 'slug' => 'wordfence' ) ) ) ),
 			array( 'failed' => array( 'lines' ) ),
 			array( 'failed' => array( 'wordfence_log' ) ),
 		);
@@ -146,14 +146,47 @@ class TextsTest extends TestCase {
 		$this->assertSame( array(), Texts::gaps( $this->screen_data( array( 'on' => false, 'mode' => 'late', 'low_memory' => true ) ) ), 'They say something about counts only.' );
 	}
 
-	public function test_refusals_behind_a_proxy_are_a_gap(): void {
-		$proxy = array( array( 'slug' => 'all-in-one-wp-security-and-firewall', 'name' => 'AIOS', 'count' => 1040 ) );
-		$gap   = Texts::gaps( $this->screen_data( array( 'proxy' => $proxy ) ) );
-		$this->assertStringContainsString( 'AIOS refused 1,040 visits', $gap[0] );
-		$this->assertStringContainsString( 'IP address detection settings', $gap[0] );
-		$this->assertStringContainsString( 'ask your host which one is right', $gap[0] );
-		$proxy[0]['slug'] = 'wordfence';
-		$this->assertStringContainsString( 'How does Wordfence get IPs', Texts::gaps( $this->screen_data( array( 'proxy' => $proxy ) ) )[0] );
+	private function proxy_text( array $changes ): string {
+		return implode( ' ', Texts::proxy( $this->screen_proxy( $changes ) ) );
+	}
+
+	public function test_refusals_with_the_address_of_cloudflare(): void {
+		$text = $this->proxy_text( array( 'count' => 1040, 'name' => 'AIOS', 'rules' => array( 'A', 'B', 'C' ) ) );
+		$this->assertStringContainsString( 'AIOS refused 1,040 visits, but it saw the address of Cloudflare and not of the visitors.', $text );
+		$this->assertStringContainsString( 'We cannot tell if they were AI bots.', $text );
+		$this->assertStringContainsString( 'The rules, most refusals first: "A", "B", and "C".', $text );
+		$this->assertStringContainsString( 'The last such entry in its log: 27 December, 13:00:00, time zone Europe/Sofia.', $text );
+		$this->assertStringContainsString( 'entries from before stay here for 7 days', $text );
+		$this->assertStringNotContainsString( 'Googlebot', $text );
+	}
+
+	public function test_the_fake_googlebots_rule_can_refuse_the_real_one(): void {
+		$text = $this->proxy_text( array( 'rules' => array( 'Block fake Googlebots' ), 'googlebots' => 9 ) );
+		$this->assertStringContainsString( 'The rule was "Block fake Googlebots". It tests each visitor that calls itself Googlebot.', $text );
+		$this->assertStringContainsString( 'The rule "Block fake Googlebots" tests each visitor that calls itself Googlebot. It refused 9 visits.', $this->proxy_text( array( 'rules' => array( 'Block fake Googlebots', 'B' ), 'googlebots' => 9 ) ) );
+		$this->assertStringContainsString( 'As long as All-In-One Security (AIOS) sees the address of Cloudflare, this rule can refuse the real Googlebot too.', $text );
+		$this->assertStringNotContainsString( 'every visit', $text );
+	}
+
+	public function test_another_proxy_is_not_called_cloudflare(): void {
+		$text = $this->proxy_text( array( 'kind' => 'server', 'rules' => array() ) );
+		$this->assertStringContainsString( 'the address of a server in front of your site', $text );
+		$this->assertStringNotContainsString( 'Cloudflare', $text );
+		$this->assertStringNotContainsString( 'rule', $text );
+	}
+
+	// Wordfence logs the user agent, so these visits did use the name of a bot.
+	public function test_wordfence_behind_a_proxy(): void {
+		$text = $this->proxy_text( array( 'slug' => 'wordfence', 'name' => 'Wordfence', 'count' => 2, 'rules' => array( 'Blocked by a rule' ) ) );
+		$this->assertStringContainsString( 'Wordfence refused 2 visits that used the name of an AI bot', $text );
+		$this->assertStringContainsString( 'We cannot tell if they were the real bots.', $text );
+		$this->assertStringContainsString( 'The reason was "Blocked by a rule".', $text );
+	}
+
+	public function test_a_program_in_front_on_the_same_server_has_no_number(): void {
+		$text = $this->proxy_text( array( 'kind' => 'loopback', 'count' => 0, 'last_at' => 0, 'rules' => array() ) );
+		$this->assertStringContainsString( 'With its setting REMOTE_ADDR', $text );
+		$this->assertDoesNotMatchRegularExpression( '/\b0\b|1970/', $text );
 	}
 
 	public function test_the_limits_name_the_log_and_the_cache(): void {

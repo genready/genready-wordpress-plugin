@@ -7,6 +7,8 @@
 
 namespace GenReady\Bots;
 
+use GenReady\Bots\Logs\Log;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -49,13 +51,16 @@ final class FixSteps {
 	 * @param string $rule  Name of the rule or reason text of the plugin, or ''.
 	 * @param bool   $later Whether the answer was 503.
 	 * @param string $name  Name of the plugin, for the general steps.
+	 * @param string $proxy Kind of the proxy whose address the plugin saw, see address(). Only for a cause without a rule.
 	 * @return string[] Plain text.
 	 */
-	public static function steps( string $slug, string $rule, bool $later, string $name = '' ): array {
+	public static function steps( string $slug, string $rule, bool $later, string $name = '', string $proxy = '' ): array {
 		if ( Report::WORDFENCE === $slug ) {
 			$steps = self::wordfence( $rule );
 		} elseif ( Report::AIOS === $slug ) {
-			$steps = self::aios( $rule );
+			$steps = '' === $rule && '' !== $proxy
+				? array_merge( self::address( $slug, $proxy ), array( __( 'After the next refusal, this tab can name the rule. It then shows the steps for that rule.', 'genready' ) ) )
+				: self::aios( $rule );
 		} elseif ( self::KADENCE === $slug ) {
 			$steps = self::kadence();
 		} else {
@@ -66,6 +71,32 @@ final class FixSteps {
 		}
 		$steps[] = __( 'Come back to this tab after some days. "Last refused" shows if it worked.', 'genready' );
 		return $steps;
+	}
+
+	/**
+	 * The steps for a plugin that sees the address of a proxy and not of the visitor. A rule that tests the address
+	 * can then refuse a real bot, so this setting comes before any rule.
+	 *
+	 * @param string $slug Report::WORDFENCE or Report::AIOS.
+	 * @param string $kind Kind of Report::data(): only for Cloudflare we know the right choice.
+	 * @return string[] Plain text.
+	 */
+	public static function address( string $slug, string $kind ): array {
+		$is_cloudflare = Log::CLOUDFLARE === $kind;
+		$warning       = __( 'This is right only if every visit comes through Cloudflare. Otherwise a visitor can pretend to have another address.', 'genready' );
+		$ask           = __( 'Ask your host which choice gives the address of the visitor. With a wrong choice, a visitor can pretend to have another address.', 'genready' );
+		if ( Report::WORDFENCE === $slug ) {
+			return array(
+				__( 'Open Wordfence, All Options, and find "How does Wordfence get IPs".', 'genready' ),
+				$is_cloudflare ? __( 'Choose the line that starts with "Use the Cloudflare".', 'genready' ) . ' ' . $warning : $ask,
+				__( 'Click Save Changes.', 'genready' ),
+			);
+		}
+		return array(
+			__( 'Open AIOS, Settings, and click the tab Advanced settings.', 'genready' ),
+			$is_cloudflare ? __( 'At "IP address detection settings", choose "HTTP_CF_CONNECTING_IP".', 'genready' ) . ' ' . $warning : __( 'Find "IP address detection settings".', 'genready' ) . ' ' . $ask,
+			__( 'Click Save settings.', 'genready' ),
+		);
 	}
 
 	/**

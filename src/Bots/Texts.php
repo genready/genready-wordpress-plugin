@@ -7,6 +7,8 @@
 
 namespace GenReady\Bots;
 
+use GenReady\Bots\Logs\Log;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -82,10 +84,10 @@ final class Texts {
 			/* translators: %s: names of bots. */
 			: sprintf( __( 'We do not know which of its bots it was: %s.', 'genready' ), wp_sprintf( '%l', $line['could_be'] ) );
 		if ( ! $line['chosen'] ) {
-			return $text . ' ' . __( 'If you block one of them on purpose, it can be that one.', 'genready' );
+			return $text . ' ' . __( 'If you block one of them on purpose and it was that one, nothing is wrong.', 'genready' );
 		}
 		/* translators: %s: name of a bot, or names. */
-		return $text . ' ' . sprintf( _n( 'You block %s on purpose, so it can be that one.', 'You block %s on purpose, so it can be one of these.', count( $line['chosen'] ), 'genready' ), wp_sprintf( '%l', $line['chosen'] ) );
+		return $text . ' ' . sprintf( _n( 'You block %s on purpose. If it was that one, nothing is wrong.', 'You block %s on purpose. If it was one of these, nothing is wrong.', count( $line['chosen'] ), 'genready' ), wp_sprintf( '%l', $line['chosen'] ) );
 	}
 
 	/**
@@ -215,9 +217,6 @@ final class Texts {
 				$gaps[] = self::unread_tool( $tool );
 			}
 		}
-		foreach ( $data['proxy'] as $proxy ) {
-			$gaps[] = self::proxy( $proxy );
-		}
 		if ( $data['on'] && 'late' === $data['mode'] ) {
 			$gaps[] = __( 'Our small file is not in wp-content/mu-plugins, so the check starts together with your other plugins. A plugin that starts earlier can refuse a bot without a count.', 'genready' );
 		}
@@ -225,6 +224,79 @@ final class Texts {
 			$gaps[] = __( 'Your site gives WordPress little memory. When it runs short, the check skips the visit, so counts can be missing.', 'genready' );
 		}
 		return $gaps;
+	}
+
+	/**
+	 * Refusals of an early plugin that did not see the address of the visitor. Nobody else counts them, so they are a
+	 * gap. FixSteps::address() has the steps.
+	 *
+	 * @param array $proxy Row of 'proxy' of Report::data() that is not counted.
+	 * @return string[] Paragraphs.
+	 */
+	public static function proxy( array $proxy ): array {
+		if ( Report::KIND_LOOPBACK === $proxy['kind'] ) {
+			return array(
+				/* translators: %s: name of a plugin. */
+				sprintf( __( 'Visits reach your site through another program on the same server, for example Nginx, Varnish or a tunnel. With its setting REMOTE_ADDR, %s logs the address of your server for each of them. We then cannot see in its log which AI bots it refused.', 'genready' ), $proxy['name'] ),
+			);
+		}
+		$count         = number_format_i18n( $proxy['count'] );
+		$is_cloudflare = Log::CLOUDFLARE === $proxy['kind'];
+		if ( Report::WORDFENCE === $proxy['slug'] ) {
+			$text = $is_cloudflare
+				/* translators: 1: name of a plugin, 2: a number. */
+				? sprintf( _n( '%1$s refused %2$s visit that used the name of an AI bot, but it saw the address of Cloudflare and not of the visitor. We cannot tell if it was the real bot.', '%1$s refused %2$s visits that used the name of an AI bot, but it saw the address of Cloudflare and not of the visitors. We cannot tell if they were the real bots.', $proxy['count'], 'genready' ), $proxy['name'], $count )
+				/* translators: 1: name of a plugin, 2: a number. */
+				: sprintf( _n( '%1$s refused %2$s visit that used the name of an AI bot, but it saw the address of a server in front of your site and not of the visitor. We cannot tell if it was the real bot.', '%1$s refused %2$s visits that used the name of an AI bot, but it saw the address of a server in front of your site and not of the visitors. We cannot tell if they were the real bots.', $proxy['count'], 'genready' ), $proxy['name'], $count );
+		} else {
+			$text = $is_cloudflare
+				/* translators: 1: name of a plugin, 2: a number. */
+				? sprintf( _n( '%1$s refused %2$s visit, but it saw the address of Cloudflare and not of the visitor. We cannot tell if it was an AI bot.', '%1$s refused %2$s visits, but it saw the address of Cloudflare and not of the visitors. We cannot tell if they were AI bots.', $proxy['count'], 'genready' ), $proxy['name'], $count )
+				/* translators: 1: name of a plugin, 2: a number. */
+				: sprintf( _n( '%1$s refused %2$s visit, but it saw the address of a server in front of your site and not of the visitor. We cannot tell if it was an AI bot.', '%1$s refused %2$s visits, but it saw the address of a server in front of your site and not of the visitors. We cannot tell if they were AI bots.', $proxy['count'], 'genready' ), $proxy['name'], $count );
+		}
+		return array_values( array_filter( array( $text, self::proxy_rules( $proxy, true ), self::proxy_time( $proxy ) ) ) );
+	}
+
+	/**
+	 * The proxy that hides the rule of a line. When All-In-One Security runs inside WordPress, the recorder counts
+	 * its refusals with the right address, and only its log cannot say which rule it was. Only a 403 can come from
+	 * a rule.
+	 *
+	 * @param array   $line    Line of Report::data().
+	 * @param array[] $proxies The rows of 'proxy' of Report::data().
+	 * @return array|null Row, or null.
+	 */
+	public static function hiding_proxy( array $line, array $proxies ): ?array {
+		if ( $line['later'] || Tally::FIREWALL_STATUS !== $line['status'] ) {
+			return null;
+		}
+		foreach ( $proxies as $proxy ) {
+			foreach ( $line['by'] as $cause ) {
+				if ( $proxy['counted'] && '' === $cause['rule'] && $cause['slug'] === $proxy['slug'] ) {
+					return $proxy;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Why a line does not name the rule.
+	 *
+	 * @param array $line  Line of Report::data().
+	 * @param array $proxy Result of hiding_proxy().
+	 * @return string[] Paragraphs.
+	 */
+	public static function hidden_rule( array $line, array $proxy ): array {
+		$text = Log::CLOUDFLARE === $proxy['kind']
+			/* translators: %s: name of a plugin. */
+			? sprintf( __( 'We count the refusals of %s ourselves. Its log has the address of Cloudflare and not of the visitor, so the log cannot give the rule for each bot.', 'genready' ), $proxy['name'] )
+			/* translators: %s: name of a plugin. */
+			: sprintf( __( 'We count the refusals of %s ourselves. Its log has the address of a server in front of your site and not of the visitor, so the log cannot give the rule for each bot.', 'genready' ), $proxy['name'] );
+		/* translators: 1: a number. */
+		$seen = sprintf( _n( 'The log has %s such refusal, of people and bots together.', 'The log has %s such refusals, of people and bots together.', $proxy['count'], 'genready' ), number_format_i18n( $proxy['count'] ) );
+		return array( $text, trim( $seen . ' ' . self::proxy_rules( $proxy, in_array( 'Googlebot', $line['names'], true ) ) ), self::proxy_time( $proxy ) );
 	}
 
 	/**
@@ -380,19 +452,49 @@ final class Texts {
 	}
 
 	/**
-	 * Refusals of a plugin that did not see the address of the visitor.
+	 * What we know of the refusals of a plugin that saw the address of a proxy.
 	 *
-	 * @param array $proxy slug, name and count.
+	 * @param array $proxy         Row of 'proxy' of Report::data().
+	 * @param bool  $is_for_google Whether the text can name Googlebot.
+	 * @return string One paragraph.
 	 */
-	private static function proxy( array $proxy ): string {
-		/* translators: 1: name of a plugin, 2: a number. */
-		$text = sprintf( _n( '%1$s refused %2$s visit, but it saw the address of a server in front of your site and not of the visitor. We cannot tell if it was an AI bot.', '%1$s refused %2$s visits, but it saw the address of a server in front of your site and not of the visitors. We cannot tell if they were AI bots.', $proxy['count'], 'genready' ), $proxy['name'], number_format_i18n( $proxy['count'] ) );
-		if ( Report::AIOS === $proxy['slug'] ) {
-			$text .= ' ' . __( 'You can change this in AIOS, Settings, Advanced settings, "IP address detection settings".', 'genready' );
-		} else {
-			$text .= ' ' . __( 'You can change this in Wordfence, All Options, "How does Wordfence get IPs".', 'genready' );
+	private static function proxy_rules( array $proxy, bool $is_for_google ): string {
+		$quoted = array();
+		foreach ( $proxy['rules'] as $rule ) {
+			/* translators: %s: name of a rule of another plugin. */
+			$quoted[] = sprintf( __( '"%s"', 'genready' ), $rule );
 		}
-		return $text . ' ' . __( 'With a wrong choice, a visitor can pretend to have another address, so ask your host which one is right.', 'genready' );
+		$texts = array();
+		if ( $quoted && Report::WORDFENCE === $proxy['slug'] ) {
+			/* translators: %s: a reason, or reasons, each in quotation marks. */
+			$texts[] = sprintf( _n( 'The reason was %s.', 'The reasons, most refusals first: %s.', count( $quoted ), 'genready' ), wp_sprintf( '%l', $quoted ) );
+		} elseif ( $quoted ) {
+			/* translators: %s: name of a rule, or names, each in quotation marks. */
+			$texts[] = sprintf( _n( 'The rule was %s.', 'The rules, most refusals first: %s.', count( $quoted ), 'genready' ), wp_sprintf( '%l', $quoted ) );
+		}
+		if ( $proxy['googlebots'] > 0 && $is_for_google ) {
+			$texts[] = 1 === count( $quoted )
+				? __( 'It tests each visitor that calls itself Googlebot.', 'genready' )
+				/* translators: 1: name of a rule, 2: a number. */
+				: sprintf( _n( 'The rule "%1$s" tests each visitor that calls itself Googlebot. It refused %2$s visit.', 'The rule "%1$s" tests each visitor that calls itself Googlebot. It refused %2$s visits.', $proxy['googlebots'], 'genready' ), Report::FAKE_GOOGLEBOTS, number_format_i18n( $proxy['googlebots'] ) );
+			$texts[] = Log::CLOUDFLARE === $proxy['kind']
+				/* translators: %s: name of a plugin. */
+				? sprintf( __( 'As long as %s sees the address of Cloudflare, this rule can refuse the real Googlebot too.', 'genready' ), $proxy['name'] )
+				/* translators: %s: name of a plugin. */
+				: sprintf( __( 'As long as %s sees the address of a server in front of your site, this rule can refuse the real Googlebot too.', 'genready' ), $proxy['name'] );
+		}
+		return implode( ' ', $texts );
+	}
+
+	/**
+	 * When the plugin last saw the address of a proxy. Old entries stay in the window after the owner corrected
+	 * the setting. Without the time it looks as if the change did not work.
+	 *
+	 * @param array $proxy Row of 'proxy' of Report::data().
+	 */
+	private static function proxy_time( array $proxy ): string {
+		/* translators: 1: date and time with the time zone, 2: number of days. */
+		return sprintf( _n( 'The last such entry in its log: %1$s. After you change the setting, entries from before stay here for %2$d day.', 'The last such entry in its log: %1$s. After you change the setting, entries from before stay here for %2$d days.', Report::DAYS, 'genready' ), self::moment( $proxy['last_at'] ), Report::DAYS );
 	}
 
 	/**
