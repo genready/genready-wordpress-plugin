@@ -297,7 +297,7 @@ class ServerRulesTest extends TestCase {
 		$this->assertSame( 'RewriteCond %{HTTP_USER_AGENT} !Googlebot [NC]', $found[0]['text'] );
 		$this->assertSame( array_values( array_diff( array_keys( Catalog::USER_AGENTS ), array( 'Googlebot' ) ) ), $found[0]['bots'] );
 		$two = $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} !googlebot [NC]\nRewriteCond %{HTTP_USER_AGENT} !bingbot [NC]\n" ) );
-		$this->assertSame( array( 1, 2 ), array_column( $two, 'line' ) );
+		$this->assertSame( array( 1 ), array_column( $two, 'line' ), 'One finding, with the line of the first condition.' );
 		$this->assertNotContains( 'bingbot', $two[0]['bots'] );
 		$this->assertNotContains( 'Googlebot', $two[0]['bots'] );
 		$this->assertCount( 15, $two[0]['bots'] );
@@ -637,25 +637,64 @@ class ServerRulesTest extends TestCase {
 	}
 
 	public function hostile_files(): array {
-		return array(
-			'many conditions of one rule' => array( "RewriteCond %{HTTP_USER_AGENT} bot [NC,OR]\n", "RewriteRule .* - [F]\n", true ),
-			'many SetEnvIf, no refusal' => array( "SetEnvIf User-Agent a b\n", '', false ),
-			'many SetEnvIf, one refusal' => array( "SetEnvIfNoCase User-Agent bot bad\n", "Deny from env=bad\n", true ),
-			'many removals' => array( "SetEnvIfNoCase User-Agent bot !bad\n", "SetEnvIfNoCase User-Agent bot bad\nDeny from env=bad\n", false ),
-			'many sets and removals' => array( "SetEnvIfNoCase User-Agent bot bad\nSetEnvIfNoCase User-Agent spider !bad\n", "Deny from env=bad\n", true ),
-			'many Deny lines' => array( "Deny from env=a\n", '', false ),
-			'many open blocks' => array( "<IfModule x>\n", '', false ),
-			'many open blocks and rules' => array( "<IfModule x>\nRewriteCond %{HTTP_USER_AGENT} ccbot\nRewriteRule .* - [F]\n", '', true ),
-			'many markers' => array( "# BEGIN x\n", '', false ),
-			'many markers closed' => array( "# BEGIN x\n# END y\n", '', false ),
-			'many closing blocks' => array( "</IfModule>\n", '', false ),
-			'many rules with a finding' => array( "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [F]\n", '', true ),
-			'many rules that pass' => array( "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [L]\n", '', true ),
-			'one long line' => array( 'RewriteCond %{HTTP_USER_AGENT} ' . str_repeat( 'a', 100000 ) . "\n", '', false ),
-			'a line of blanks in a tag' => array( '<a' . str_repeat( ' ', 8000 ) . "x\n", '', false ),
-			'long continuation' => array( "x \\\n", '', false ),
-			'rules with a name of 100 bytes' => array( '# BEGIN ' . str_repeat( 'n ', 3000 ) . "- Do not modify or remove this line\n", '', false ),
-		);
+		$files = require dirname( __DIR__, 2 ) . '/fixtures/htaccess-hostile.php';
+		$out   = array();
+		foreach ( $files as $name => $file ) {
+			$out[ $name ] = array( $file[0], $file[1], $file[2] );
+		}
+		return $out;
+	}
+
+	/**
+	 * @dataProvider memory_files
+	 */
+	public function test_a_long_file_needs_little_memory( string $name ): void {
+		$script = dirname( __DIR__, 2 ) . '/fixtures/htaccess-memory.php';
+		$cmd    = escapeshellarg( PHP_BINARY ) . ' -d memory_limit=48M ' . escapeshellarg( $script ) . ' ' . escapeshellarg( $name ) . ' 2>&1';
+		exec( $cmd, $lines, $status ); // phpcs:ignore
+		$this->assertSame( 0, $status, $name . ': ' . implode( "\n", $lines ) );
+		$result = json_decode( (string) end( $lines ), true );
+		$this->assertIsArray( $result, implode( "\n", $lines ) );
+		$this->assertLessThanOrEqual( ServerRules::MAX_BYTES, $result['bytes'] );
+		$this->assertLessThan( 16 * 1024 * 1024, $result['extra'], $name . ' needs ' . round( $result['extra'] / 1048576, 1 ) . ' MB on top of the text.' );
+		$this->assertLessThan( 4.0, $result['seconds'], $name );
+	}
+
+	public function memory_files(): array {
+		$out = array();
+		foreach ( array_keys( require dirname( __DIR__, 2 ) . '/fixtures/htaccess-hostile.php' ) as $name ) {
+			$out[ $name ] = array( $name );
+		}
+		return $out;
+	}
+
+	public function test_at_most_50_findings_the_first_in_the_order_of_the_lines(): void {
+		$pair  = "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [F]\n";
+		$rules = new ServerRules( '/unused/' );
+		$found = $rules->find( str_repeat( $pair, 50 ) );
+		$this->assertCount( ServerRules::MAX_FINDINGS, $found );
+		$this->assertFalse( $rules->incomplete(), 'Exactly 50 is all of them.' );
+
+		$found = $rules->find( str_repeat( $pair, 60 ) );
+		$this->assertCount( 50, $found );
+		$this->assertTrue( $rules->incomplete() );
+		$this->assertSame( range( 1, 99, 2 ), array_column( $found, 'line' ) );
+		$this->assertSame( 'RewriteCond %{HTTP_USER_AGENT} ccbot [NC]', $found[49]['text'] );
+
+		$sets  = str_repeat( "SetEnvIfNoCase User-Agent ccbot bad\n", 55 ) . "Deny from env=bad\n" . str_repeat( $pair, 3 );
+		$found = $rules->find( $sets );
+		$this->assertSame( range( 1, 50 ), array_column( $found, 'line' ), 'The lines of the sets come first.' );
+		$this->assertTrue( $rules->incomplete() );
+
+		$found = $rules->find( str_repeat( $pair, 55 ) . str_repeat( "SetEnvIfNoCase User-Agent ccbot bad\n", 5 ) . "Deny from env=bad\n" );
+		$this->assertSame( range( 1, 99, 2 ), array_column( $found, 'line' ) );
+		$this->assertTrue( $rules->incomplete() );
+	}
+
+	public function test_findings_below_the_limit_are_not_incomplete(): void {
+		$rules = new ServerRules( '/unused/' );
+		$rules->find( "SetEnvIfNoCase User-Agent ccbot bad\nDeny from env=bad\n" );
+		$this->assertFalse( $rules->incomplete() );
 	}
 
 	public function test_the_time_limit_covers_the_whole_find(): void {
@@ -672,9 +711,9 @@ class ServerRulesTest extends TestCase {
 	public function test_the_reader_stops_at_its_deadline(): void {
 		$reader = new HtaccessReader();
 		$text   = str_repeat( "RewriteRule .* - [F]\n", 2000 );
-		$this->assertCount( 2000, $reader->statements( $text, microtime( true ) + 60 ) );
+		$this->assertCount( 2000, iterator_to_array( $reader->statements( $text, microtime( true ) + 60 ), false ) );
 		$this->assertFalse( $reader->stopped() );
-		$this->assertLessThan( 2000, count( $reader->statements( $text, microtime( true ) - 1 ) ) );
+		$this->assertLessThan( 2000, count( iterator_to_array( $reader->statements( $text, microtime( true ) - 1 ), false ) ) );
 		$this->assertTrue( $reader->stopped() );
 	}
 

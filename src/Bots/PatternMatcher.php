@@ -97,11 +97,11 @@ class PatternMatcher {
 	 *
 	 * @param string $pattern The pattern (the text after a "!" is the pattern of a negation).
 	 * @param bool   $nocase  With [NC].
-	 * @return string[]|null Bot ids in catalog order, or null when the pattern cannot be tested
+	 * @return int|null A mask of bots (bit n is the bot n of the catalog), or null when the pattern cannot be tested
 	 *                       (a comparison or a file test, "expr", a pattern that PCRE cannot
 	 *                       compile or finish, or a limit was reached).
 	 */
-	public function condition( string $pattern, bool $nocase ): ?array {
+	public function condition( string $pattern, bool $nocase ): ?int {
 		if ( '=' === substr( $pattern, 0, 1 ) ) {
 			$text = substr( $pattern, 1 );
 			return $this->bots_where(
@@ -118,10 +118,10 @@ class PatternMatcher {
 	 *
 	 * @param string $pattern The pattern, without delimiters.
 	 * @param bool   $nocase  Without regard to case.
-	 * @return string[]|null Bot ids in catalog order, or null when the pattern is empty, cannot be
+	 * @return int|null A mask of bots, or null when the pattern is empty, cannot be
 	 *                       compiled or finished, or a limit was reached.
 	 */
-	public function regex( string $pattern, bool $nocase ): ?array {
+	public function regex( string $pattern, bool $nocase ): ?int {
 		$delimiter = $this->delimiter( $pattern );
 		if ( '' === $pattern || '' === $delimiter ) {
 			return null;
@@ -186,28 +186,58 @@ class PatternMatcher {
 	}
 
 	/**
+	 * The mask of all bots. A set of bots is an integer: bit n is the bot n of the catalog. It takes
+	 * no memory, and the rules combine such sets many times.
+	 *
+	 * @return int
+	 */
+	public static function all(): int {
+		return ( 1 << count( Catalog::USER_AGENTS ) ) - 1;
+	}
+
+	/**
+	 * The ids of the bots of a mask, in catalog order.
+	 *
+	 * @param int $mask A mask of bots.
+	 * @return string[]
+	 */
+	public static function ids( int $mask ): array {
+		$ids = array();
+		$bit = 1;
+		foreach ( array_keys( Catalog::USER_AGENTS ) as $id ) {
+			if ( $mask & $bit ) {
+				$ids[] = $id;
+			}
+			$bit <<= 1;
+		}
+		return $ids;
+	}
+
+	/**
 	 * The bots whose user agent text a test accepts. A test that gives false (an error of PCRE)
 	 * gives null for the pattern. The limits of patterns and time are checked here.
 	 *
 	 * @param callable $test Gets the user agent text. Gives 1 or 0, or false for an error.
-	 * @return string[]|null
+	 * @return int|null A mask of bots.
 	 */
-	private function bots_where( callable $test ): ?array {
+	private function bots_where( callable $test ): ?int {
 		if ( $this->tested >= self::MAX_PATTERNS || $this->out_of_time() ) {
 			$this->incomplete = true;
 			return null;
 		}
 		++$this->tested;
-		$bots = array();
-		foreach ( Catalog::USER_AGENTS as $id => $user_agent ) {
+		$mask = 0;
+		$bit  = 1;
+		foreach ( Catalog::USER_AGENTS as $user_agent ) {
 			$result = $test( $user_agent );
 			if ( false === $result ) {
 				return null;
 			}
 			if ( $result ) {
-				$bots[] = $id;
+				$mask |= $bit;
 			}
+			$bit <<= 1;
 		}
-		return $bots;
+		return $mask;
 	}
 }

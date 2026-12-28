@@ -23,8 +23,10 @@ class HtaccessReader {
 	const MAX_WORDS = 16;
 	/** The longest name of a marker. */
 	const MAX_NAME = 100;
-	/** The directives that we read. */
-	const DIRECTIVES = array( 'rewritecond', 'rewriterule', 'rewriteengine', 'setenvif', 'setenvifnocase', 'browsermatch', 'browsermatchnocase', 'deny', 'require' );
+	/** The directives that make rules and variables. */
+	const RULES = array( 'rewritecond', 'rewriterule', 'setenvif', 'setenvifnocase', 'browsermatch', 'browsermatchnocase' );
+	/** The directives that refuse by a variable. */
+	const REFUSALS = array( 'deny', 'require' );
 	/** The text after a plugin name in a marker that is not part of the name. */
 	const MARKER_NOTE = 'Do not modify or remove this line';
 	/** The deepest list of open markers and blocks that we keep. Deeper ones are only counted (a hostile file). */
@@ -71,6 +73,12 @@ class HtaccessReader {
 	 */
 	private $other_blocks = 0;
 	/**
+	 * Whether the rewrite rules are on, after the last statements() ran to its end.
+	 *
+	 * @var bool
+	 */
+	private $engine_on = true;
+	/**
 	 * Whether the last statements() stopped at its deadline.
 	 *
 	 * @var bool
@@ -78,17 +86,20 @@ class HtaccessReader {
 	private $stopped = false;
 
 	/**
-	 * The lines that matter, with markers and continuations resolved.
+	 * The statements that matter, one at a time: the text is read line by line, and a statement that
+	 * we do not need is never built. Markers and continuations are resolved.
 	 *
 	 * RewriteEngine is one setting of the whole file: Apache keeps the rules and the last line wins.
-	 * Only a line outside of a block or inside an IfModule for mod_rewrite counts.
+	 * Only a line outside of a block or inside an IfModule for mod_rewrite counts. It is known at the
+	 * end: engine_on() tells it after the last statement. Rewrite rules in an IfModule for no
+	 * mod_rewrite are not given.
 	 *
-	 * @param string $content  Text of the file.
-	 * @param float  $deadline Time (microtime) at which to stop, or 0 for no limit.
-	 * @return array[] Each: line, by (name of the marker around it, or ''), name (lower case), args
-	 *                 (words), text (the joined line), rewrite (false: Apache does not run rewrite rules here).
+	 * @param string   $content  Text of the file.
+	 * @param float    $deadline Time (microtime) at which to stop, or 0 for no limit.
+	 * @param string[] $names    The directives to give (lower case): RULES or REFUSALS.
+	 * @return \Generator Each: array with line, by (name of the marker around it, or ''), name (lower case), args (words).
 	 */
-	public function statements( string $content, float $deadline = 0.0 ): array {
+	public function statements( string $content, float $deadline = 0.0, array $names = self::RULES ): \Generator {
 		$this->markers         = array();
 		$this->marker_extra    = 0;
 		$this->blocks          = array();
@@ -96,13 +107,12 @@ class HtaccessReader {
 		$this->without_rewrite = 0;
 		$this->other_blocks    = 0;
 		$this->stopped         = false;
-		$out                   = array();
-		$engine                = true;
+		$this->engine_on       = true;
 		$count                 = 0;
 		foreach ( $this->logical_lines( $content ) as $entry ) {
 			if ( $deadline > 0 && 0 === $count % self::CLOCK_EVERY && microtime( true ) >= $deadline ) {
 				$this->stopped = true;
-				break;
+				return;
 			}
 			++$count;
 			list( $number, $text ) = $entry;
@@ -119,25 +129,53 @@ class HtaccessReader {
 				$this->block( $text );
 				continue;
 			}
-			$parts = preg_split( '/[ \t]+/', $text, 2 );
-			$name  = strtolower( (string) $parts[0] );
-			if ( ! in_array( $name, self::DIRECTIVES, true ) ) {
+			$length = strcspn( $text, " \t" );
+			$name   = strtolower( substr( $text, 0, $length ) );
+			if ( 'rewriteengine' === $name ) {
+				$this->engine( substr( $text, $length ) );
 				continue;
 			}
-			$args = $this->words( $parts[1] ?? '' );
-			if ( 'rewriteengine' === $name && 0 === $this->other_blocks ) {
-				$engine = 'off' !== strtolower( $args[0] ?? 'on' );
+			if ( ! in_array( $name, $names, true ) || ( $this->without_rewrite > 0 && 0 === strpos( $name, 'rewrite' ) ) ) {
+				continue;
 			}
-			$out[] = array(
-				'line'    => $number,
-				'by'      => $this->markers ? end( $this->markers ) : '',
-				'name'    => $name,
-				'args'    => $args,
-				'text'    => $text,
-				'rewrite' => 0 === $this->without_rewrite,
+			yield array(
+				'line' => $number,
+				'by'   => $this->markers ? end( $this->markers ) : '',
+				'name' => $name,
+				'args' => $this->words( substr( $text, $length ) ),
 			);
 		}
-		return $engine ? $out : array_map( array( $this, 'without_rewrite' ), $out );
+	}
+
+	/**
+	 * Whether the rewrite rules are on: the last RewriteEngine line decides. Valid after statements() ran to its end.
+	 *
+	 * @return bool
+	 */
+	public function engine_on(): bool {
+		return $this->engine_on;
+	}
+
+	/**
+	 * The text of some lines.
+	 *
+	 * @param string $content Text of the file.
+	 * @param int[]  $lines   Numbers of the first lines of the statements.
+	 * @return string[] Number => the joined line, trimmed. A line over MAX_LINE has its start only.
+	 */
+	public function texts( string $content, array $lines ): array {
+		$want = array_flip( $lines );
+		$last = $lines ? max( $lines ) : 0;
+		$out  = array();
+		foreach ( $this->logical_lines( $content ) as $entry ) {
+			if ( $entry[0] > $last ) {
+				break;
+			}
+			if ( isset( $want[ $entry[0] ] ) ) {
+				$out[ $entry[0] ] = trim( $entry[1], " \t" );
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -183,21 +221,34 @@ class HtaccessReader {
 
 	/**
 	 * Joins the lines that end in a backslash, as Apache does. The next line loses its leading blanks.
+	 * The text is read with strpos(), line by line, never split into an array. A joined line that is
+	 * longer than MAX_LINE is cut: it is skipped later, and it must not use memory.
 	 *
 	 * @param string $content Text of the file.
 	 * @return \Generator Each: array( number of the first line, text ).
 	 */
 	private function logical_lines( string $content ): \Generator {
-		$lines = explode( "\n", $content );
-		$count = count( $lines );
-		for ( $i = 0; $i < $count; $i++ ) {
-			$number = $i + 1;
-			$parts  = array( rtrim( $lines[ $i ], "\r" ) );
-			while ( $i + 1 < $count && $this->continues( end( $parts ) ) ) {
-				$parts[ count( $parts ) - 1 ] = substr( end( $parts ), 0, -1 );
-				$parts[]                      = ltrim( rtrim( $lines[ ++$i ], "\r" ), " \t" );
-			}
-			yield array( $number, implode( '', $parts ) );
+		$length = strlen( $content );
+		$at     = 0;
+		$number = 1;
+		while ( $at < $length ) {
+			$first = $number;
+			$text  = '';
+			do {
+				$end   = strpos( $content, "\n", $at );
+				$end   = false === $end ? $length : $end;
+				$piece = rtrim( substr( $content, $at, $end - $at ), "\r" );
+				$at    = $end + 1;
+				++$number;
+				$more = $at <= $length && $this->continues( $piece );
+				if ( strlen( $text ) <= self::MAX_LINE ) {
+					$text .= $more ? substr( $piece, 0, -1 ) : $piece;
+				}
+				if ( $more && $at < $length ) {
+					$at += strspn( $content, " \t", $at );
+				}
+			} while ( $more );
+			yield array( $first, $text );
 		}
 	}
 
@@ -210,6 +261,18 @@ class HtaccessReader {
 	private function continues( string $line ): bool {
 		$length = strlen( $line );
 		return $length >= 2 && '\\' === $line[ $length - 1 ] && '\\' !== $line[ $length - 2 ];
+	}
+
+	/**
+	 * Notes a RewriteEngine line. Only a line outside of a block, or in an IfModule for mod_rewrite, counts.
+	 *
+	 * @param string $arguments The text after the directive.
+	 */
+	private function engine( string $arguments ): void {
+		if ( 0 === $this->other_blocks ) {
+			$words           = $this->words( $arguments );
+			$this->engine_on = 'off' !== strtolower( $words[0] ?? 'on' );
+		}
 	}
 
 	/**
@@ -318,17 +381,6 @@ class HtaccessReader {
 				return;
 			}
 		}
-	}
-
-	/**
-	 * A statement that Apache does not run as a rewrite rule.
-	 *
-	 * @param array $statement A statement.
-	 * @return array The statement, with rewrite false.
-	 */
-	private function without_rewrite( array $statement ): array {
-		$statement['rewrite'] = false;
-		return $statement;
 	}
 
 	/**
