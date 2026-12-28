@@ -31,6 +31,7 @@ trait BotsScreen {
 				return $date->format( $format );
 			}
 		);
+		Functions\when( 'wp_timezone_string' )->alias( function () { return $this->site_zone; } );
 		Functions\when( 'wp_sprintf' )->alias(
 			function ( $pattern, $list ) {
 				$last = array_pop( $list );

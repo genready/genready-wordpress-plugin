@@ -32,6 +32,7 @@ $done = sprintf( __( '%s is now in the list "You block these on purpose".', 'gen
 	<?php if ( $line['could_be'] ) : ?>
 		<p><?php echo esc_html( Texts::could_be( $line ) ); ?></p>
 	<?php endif; ?>
+	<p><?php echo esc_html( Texts::names( $line ) ); ?></p>
 	<p class="genready-bots__count"><?php echo esc_html( Texts::refusals( $line ) ); ?></p>
 	<?php if ( $line['total'] > 0 ) : ?>
 		<div class="genready-bots__share" aria-hidden="true"><span style="width: <?php echo esc_attr( (string) (int) round( 100 * $line['refused'] / $line['total'] ) ); ?>%"></span></div>
@@ -56,8 +57,7 @@ $done = sprintf( __( '%s is now in the list "You block these on purpose".', 'gen
 		</ul>
 	<?php endif; ?>
 	<?php if ( $line['last_at'] > 0 ) : ?>
-		<?php /* translators: %s: a time, for example "3 days". */ ?>
-		<p><?php echo esc_html( sprintf( __( 'Last refused: %s ago', 'genready' ), human_time_diff( $line['last_at'], $view['now'] ) ) ); ?></p>
+		<p><?php echo esc_html( Texts::last_refused( $line['last_at'], $view['now'] ) ); ?></p>
 	<?php endif; ?>
 	<?php if ( '' !== $log ) : ?>
 		<p class="genready-bots__quiet"><?php echo esc_html( $log ); ?></p>

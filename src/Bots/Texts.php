@@ -89,6 +89,28 @@ final class Texts {
 	}
 
 	/**
+	 * The words for the bots of a line that a block list or a log uses. The label is the name of a company.
+	 *
+	 * @param array $line Line of Report::data().
+	 */
+	public static function names( array $line ): string {
+		/* translators: %s: name of a bot, or names, for example "OAI-SearchBot". */
+		return sprintf( _n( 'Name in block lists: %s', 'Names in block lists: %s', count( $line['names'] ), 'genready' ), wp_sprintf( '%l', $line['names'] ) );
+	}
+
+	/**
+	 * When the last refusal was. The steps send the owner to an entry of a log, or to the host, so it needs the exact
+	 * time in the time zone of the site, as the log of All-In-One Security shows it.
+	 *
+	 * @param int $time Unix time.
+	 * @param int $now  Unix time.
+	 */
+	public static function last_refused( int $time, int $now ): string {
+		/* translators: 1: a time, for example "3 days", 2: date and time with the time zone. */
+		return sprintf( __( 'Last refused: %1$s ago (%2$s)', 'genready' ), human_time_diff( $time, $now ), self::moment( $time ) );
+	}
+
+	/**
 	 * Who refused.
 	 *
 	 * @param array $cause slug, name and rule of a line.
@@ -381,6 +403,18 @@ final class Texts {
 	private static function log_start( int $time ): string {
 		/* translators: %s: a date. */
 		return sprintf( __( 'The log starts on %s.', 'genready' ), self::day( $time ) );
+	}
+
+	/**
+	 * Date, time with seconds and time zone of the site.
+	 *
+	 * @param int $time Unix time.
+	 */
+	private static function moment( int $time ): string {
+		$zone = wp_timezone_string();
+		$zone = 1 === preg_match( '/^[+-]/', $zone ) ? 'UTC' . $zone : $zone;
+		/* translators: 1: a date, 2: a time, for example 17:14:05, 3: a time zone, for example Europe/Berlin. */
+		return sprintf( __( '%1$s, %2$s, time zone %3$s', 'genready' ), self::day( $time ), (string) wp_date( 'H:i:s', $time ), $zone );
 	}
 
 	/**

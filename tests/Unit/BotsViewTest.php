@@ -209,6 +209,21 @@ class BotsViewTest extends TestCase {
 		$this->assertMatchesRegularExpression( '/Not sure OpenAI /', $text, 'A bot that the line names is not named again.' );
 	}
 
+	// The owner looks for this entry in a log, or gives the time to the host.
+	public function test_the_last_refusal_has_the_exact_time_of_the_site(): void {
+		$line = array( 'refused' => array( $this->screen_line( array( 'last_at' => strtotime( '2026-12-24 22:14:05 UTC' ) ) ) ) );
+		$this->assertStringContainsString( 'Last refused: 3 days ago (25 December, 00:14:05, time zone Europe/Sofia)', $this->text( $line ) );
+		$this->site_zone = '-05:00';
+		$this->assertStringContainsString( '(24 December, 17:14:05, time zone UTC-05:00)', $this->text( $line ) );
+	}
+
+	public function test_a_line_has_the_name_that_block_lists_use(): void {
+		$text = $this->text( array( 'refused' => array( $this->screen_line( array( 'key' => 'OAI-SearchBot:later', 'label' => 'OpenAI', 'names' => array( 'OAI-SearchBot' ) ) ) ) ) );
+		$this->assertStringContainsString( 'Name in block lists: OAI-SearchBot', $text );
+		$text = $this->text( array( 'refused' => array( $this->screen_line( array( 'names' => array( 'Claude-User', 'Claude-SearchBot', 'ClaudeBot' ), 'could_be' => array( 'Claude', 'ClaudeBot' ) ) ) ) ) );
+		$this->assertStringContainsString( 'Names in block lists: Claude-User, Claude-SearchBot, and ClaudeBot', $text );
+	}
+
 	public function test_a_shared_address_names_all_its_bots_and_a_block_on_purpose(): void {
 		$shared = array( 'key' => 'list:oai-searchbot+gptbot', 'label' => 'OpenAI (OAI-SearchBot or GPTBot)', 'names' => array( 'OAI-SearchBot', 'GPTBot' ), 'could_be' => array( 'OpenAI', 'GPTBot' ), 'shared' => true, 'total' => null, 'read' => null );
 		$text   = $this->text( array( 'refused' => array( $this->screen_line( $shared ) ), 'unsure' => array( 'OpenAI', 'GPTBot' ) ) );
