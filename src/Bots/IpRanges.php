@@ -45,7 +45,7 @@ final class IpRanges {
 	 * @param mixed $prefix Prefix.
 	 */
 	public static function is_too_wide( $prefix ): bool {
-		return is_string( $prefix ) && 1 === preg_match( '~/(\d{1,3})\s*$~D', $prefix, $found )
+		return is_string( $prefix ) && 1 === preg_match( '~/(\d{1,3})$~D', trim( $prefix ), $found )
 			&& self::MIN_DOWNLOAD_LENGTH[ false === strpos( $prefix, ':' ) ? 4 : 16 ] > (int) $found[1];
 	}
 

@@ -239,7 +239,8 @@ final class FixSteps {
 	 * The first steps for a rule of All-In-One Security that judges the request and not the visitor. A stranger can
 	 * publish a link to the site such as "/?u=https:x". The real Googlebot follows it, and the rule refuses this one
 	 * address correctly. Without these steps the owner turns the rule off for everybody. The log of the plugin has
-	 * the time and the rule, but not the address, and we keep no text after the "?". Only the server knows it.
+	 * the time, the IP address and the rule, but not the address that was opened, and we keep no text after the "?".
+	 * Only the server knows it. When nobody can tell, the rule stays on.
 	 *
 	 * @param string $rule Name of the rule in its log.
 	 * @return string[]
@@ -249,8 +250,12 @@ final class FixSteps {
 			'Block referrer strings' === $rule
 				? __( 'First find out if the rule is right. It looks at the page that a visit comes from, not at the bot. If the address of that page has strange text in it, the rule is right.', 'genready' )
 				: __( 'First find out if the rule is right. It looks at the address that was opened, not at the bot. Anyone can publish a link to your site with strange text in it, for example after a "?". When a bot follows that link, the rule is right to refuse it.', 'genready' ),
-			__( 'AIOS does not show the refused address, only the time: open AIOS, Dashboard, and click the tab Audit logs. Give the time of a refusal to your host and ask for the line in the access log of your site.', 'genready' ),
-			__( 'If only addresses with strange text were refused, leave the rule on and stop here. If normal pages of your site were refused too, go on with the next step.', 'genready' ),
+			__( 'Open AIOS, Dashboard, and click the tab Audit logs. Find the entry with this rule at the time of the last refusal. It shows the time and the IP address of the visitor, but not the page.', 'genready' ),
+			'Block referrer strings' === $rule
+				? __( 'Give your host the time, the time zone of your site and the IP address. Ask from which page the visit came.', 'genready' )
+				: __( 'Give your host the time, the time zone of your site and the IP address. Ask for the full address that was opened, with the text after the "?".', 'genready' ),
+			__( 'If the answer has strange text in it, leave the rule on and stop here. If you cannot find out, leave the rule on too.', 'genready' ),
+			__( 'Go on only if a normal page of your site was refused.', 'genready' ),
 		);
 	}
 
@@ -301,6 +306,7 @@ final class FixSteps {
 				/* translators: %s: name of a plugin. */
 				: sprintf( __( 'Open the settings of %s.', 'genready' ), $name ),
 			__( 'Look for a list of blocked bots, user agents, addresses or countries. A log of blocked visits helps too.', 'genready' ),
+			__( 'If one rule blocks it, first look at the address that was refused. If it has strange text in it, for example after a "?", leave the rule on: anyone can send a bot to such an address.', 'genready' ),
 			__( 'Take this bot off the list, or allow it. If one rule blocks it, turn off only that rule and leave the rest on.', 'genready' ),
 		);
 

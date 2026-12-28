@@ -311,6 +311,8 @@ class ListsTest extends TestCase {
 			'IPv4, everybody'   => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = '0.0.0.0/0'; return $d; } ) ),
 			'IPv6 too wide'     => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = '2600::/23'; return $d; } ) ),
 			'IPv6, everybody'   => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = ' ::/0 '; return $d; } ) ),
+			'too wide, NUL'     => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = "203.0.0.0/8\0"; return $d; } ) ),
+			'too wide, spaces'  => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = " \t203.0.0.0/8\x0B\r\n"; return $d; } ) ),
 			'wide cloudflare'   => array( $lists( function ( $d ) { $d['cloudflare'][] = '104.0.0.0/8'; return $d; } ) ),
 			'all /8 ranges'     => array( $lists( function ( $d ) { $d['lists']['gptbot'] = array_map( function ( $i ) { return "$i.0.0.0/8"; }, range( 0, 255 ) ); return $d; } ) ),
 			'a redirect'        => array( function ( self $test ) { return $test->response( $test->file_data( '2026-12-26' ), 301 ); } ),

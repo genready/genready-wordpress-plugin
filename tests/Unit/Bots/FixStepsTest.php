@@ -73,6 +73,14 @@ class FixStepsTest extends TestCase {
 		$this->assertStringContainsString( 'your security plugin', self::text( '' ) );
 	}
 
+	public function test_a_rule_of_every_other_plugin_is_looked_at_before_it_goes_off(): void {
+		foreach ( array( self::text( 'alpha', '', false, 'Alpha Shield' ), self::text( '' ) ) as $text ) {
+			$this->assertStringContainsString( 'look at the address that was refused', $text );
+			$this->assertStringContainsString( 'for example after a "?", leave the rule on', $text );
+			$this->assertLessThan( strpos( $text, 'turn off only that rule' ), strpos( $text, 'leave the rule on' ) );
+		}
+	}
+
 	public function test_later_starts_with_the_maintenance_mode(): void {
 		foreach ( array( '', 'alpha', 'wordfence', self::AIOS, 'better-wp-security' ) as $slug ) {
 			$this->assertStringContainsString( 'maintenance mode', FixSteps::steps( $slug, '', true )[0], $slug );
@@ -116,8 +124,11 @@ class FixStepsTest extends TestCase {
 		$this->assertStringContainsString( 'First find out if the rule is right.', $steps[0] );
 		$this->assertStringContainsString( 'not at the bot', $steps[0] );
 		$this->assertStringContainsString( 'Audit logs', $steps[1] );
-		$this->assertStringContainsString( 'does not show the refused address', $steps[1] );
-		$this->assertStringContainsString( 'leave the rule on and stop here', $steps[2] );
+		$this->assertStringContainsString( 'Find the entry with this rule at the time of the last refusal.', $steps[1] );
+		$this->assertStringContainsString( 'Give your host the time, the time zone of your site and the IP address', $steps[2] );
+		$this->assertStringContainsString( 'leave the rule on and stop here', $steps[3] );
+		$this->assertStringContainsString( 'If you cannot find out, leave the rule on too.', $steps[3] );
+		$this->assertStringStartsWith( 'Go on only if a normal page of your site was refused.', $steps[4] );
 		$this->assertLessThan( stripos( $text, 'and turn off' ), strpos( $text, 'leave the rule on' ) );
 		$this->assertSame( 'Block referrer strings' !== $rule, false !== strpos( $steps[0], 'Anyone can publish a link' ), 'A link cannot choose the page that a bot comes from.' );
 	}
