@@ -61,8 +61,8 @@ final class RuleList {
 			$own   = rtrim( $this->abspath, '/\\' ) . '/.htaccess';
 			$files = $this->rules->files();
 
-			// files() leaves out a file that we may not read.
-			$incomplete = is_file( $own ) && ! is_readable( $own );
+			// files() leaves out a file that we may not read, and the file of a folder above the site.
+			$incomplete = $this->rules->is_in_folder() || ( is_file( $own ) && ! is_readable( $own ) );
 			foreach ( $files as $file ) {
 				$text  = $this->rules->read( $file );
 				$found = $this->rules->find( $text );

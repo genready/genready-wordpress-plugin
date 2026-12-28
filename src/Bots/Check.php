@@ -167,10 +167,12 @@ class Check {
 	 *
 	 * It does not look for the file. An owner who deleted it by hand does not get it back on the
 	 * next page: only the weekly event, an update or an activation writes it again.
+	 *
+	 * admin_init also runs in admin-ajax.php and admin-post.php, and a visitor without a login can open both. So
+	 * only a page that an administrator opens does the work. On a site without one, the weekly event does it.
 	 */
 	public function maintain(): void {
-		// admin-ajax.php runs admin_init for every visitor. A page of the admin area does the work.
-		if ( wp_doing_ajax() || ! self::available() || ! $this->is_on() ) {
+		if ( wp_doing_ajax() || ! self::available() || ! $this->is_on() || ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
 		if ( ! self::is_autoloaded() ) {
@@ -188,6 +190,8 @@ class Check {
 	 * A process of wp-cron can run for minutes with the options that it read at its start. So this
 	 * reads the option from the table, before and after the repair. When the owner turned the check
 	 * off meanwhile, everything goes again. When the database does not answer, nothing changes.
+	 * The download can take seconds, so it reads the option once more before it writes. The removal of
+	 * the plugin deletes the option first (see Uninstaller), so no list is left behind.
 	 */
 	public function run_weekly(): void {
 		if ( ! self::available() ) {
@@ -199,7 +203,11 @@ class Check {
 			$this->deactivate();
 			$this->store->drop();
 		} elseif ( $can_count && '1' === $stored ) {
-			$this->lists->refresh();
+			$this->lists->refresh(
+				function (): bool {
+					return '1' === $this->stored_option();
+				}
+			);
 		}
 	}
 

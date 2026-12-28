@@ -215,6 +215,7 @@ final class Texts {
 		}
 		$limits[] = __( 'A refusal by your host or by Cloudflare never reaches WordPress, so it is not in these numbers.', 'genready' );
 		$limits[] = __( 'Some plugins send a bot to another page and give no error. We do not see that as a refusal.', 'genready' );
+		$limits[] = __( 'Some plugins show a block page or a test page without an error number. We count that as a page.', 'genready' );
 		return $limits;
 	}
 

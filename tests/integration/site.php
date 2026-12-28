@@ -48,7 +48,7 @@ function biggest_lists( string $date ): array {
 	);
 	$bytes = strlen( json_encode( $data ) );
 	for ( $i = 1000; $bytes < GenReady\Bots\Lists::MAX_BYTES - 20; $i++ ) {
-		$prefix                       = sprintf( '%d.%d.%d.%d', 1 + $i / 100000, $i / 1000 % 100, $i / 10 % 100, $i % 10 );
+		$prefix                       = sprintf( '%d.%d.%d.%d', 1 + intdiv( $i, 100000 ), intdiv( $i, 1000 ) % 100, intdiv( $i, 10 ) % 100, $i % 10 );
 		$data['lists']['anthropic'][] = $prefix;
 		$bytes                       += strlen( $prefix ) + 3;
 	}

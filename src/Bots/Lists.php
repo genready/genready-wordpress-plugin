@@ -7,6 +7,8 @@
 
 namespace GenReady\Bots;
 
+use GenReady\Api\Client;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -14,8 +16,12 @@ defined( 'ABSPATH' ) || exit;
  * and the newest one that refresh() stored in an option. The copy with the newer date
  * answers. Nothing is read before the first question, and then once for each instance,
  * so a visitor who is no bot causes no read. A missing or broken copy confirms nothing.
- * Only the ranges that IpRanges::valid() accepts are used. No address of a visitor is
- * stored: the lists hold the published ranges of the operators only.
+ * Only the ranges that IpRanges::valid() accepts are used. A download or a stored copy with
+ * one range that is wider than IpRanges::MIN_DOWNLOAD_LENGTH is refused as a whole, so the
+ * last good copy stays: a list without one of its ranges would call a real bot unconfirmed,
+ * and a wide range is more likely a mistake than a new network. If an operator does publish
+ * such a range one day, the lists stay as they are until an update of the plugin raises the limit.
+ * No address of a visitor is stored: the lists hold the published ranges of the operators only.
  */
 class Lists {
 	const OPTION = 'genready_bot_lists';
@@ -94,17 +100,23 @@ class Lists {
 
 	/**
 	 * Download the newest lists and store them. A bad answer keeps the lists that exist.
-	 * The request sends no address of the site: the user agent is our own.
+	 * The request sends no address of the site: the user agent is our own. It follows no redirect,
+	 * and needs HTTPS on a live site.
 	 *
+	 * @param callable|null $may_store Asked after the download: false stores nothing. Null: always store.
 	 * @return bool True when a copy was stored.
 	 */
-	public function refresh(): bool {
+	public function refresh( ?callable $may_store = null ): bool {
+		if ( ! Client::is_allowed_base( $this->api_base() ) ) {
+			return false;
+		}
 		$response = wp_remote_get(
-			GENREADY_API_BASE . '/api/bot-lists.json',
+			$this->api_base() . '/api/bot-lists.json',
 			array(
 				'user-agent'          => 'GenReady-WordPress/' . GENREADY_VERSION,
 				'limit_response_size' => self::MAX_BYTES + 1,
 				'timeout'             => 10,
+				'redirection'         => 0,
 			)
 		);
 		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
@@ -115,13 +127,20 @@ class Lists {
 			return false;
 		}
 		$copy = self::clean( json_decode( $body, true ) );
-		if ( null === $copy ) {
+		if ( null === $copy || ( null !== $may_store && ! $may_store() ) ) {
 			return false;
 		}
 		update_option( self::OPTION, $copy, false );
 		$this->data  = null;
 		$this->index = null;
 		return true;
+	}
+
+	/**
+	 * The GenReady address. A method, so tests can use another one.
+	 */
+	protected function api_base(): string {
+		return GENREADY_API_BASE;
 	}
 
 	/**
@@ -168,7 +187,8 @@ class Lists {
 	 *                      tomorrow (UTC) is refused only when this is true: the shipped file
 	 *                      must not depend on the clock of the server.
 	 * @return array|null date, lists and cloudflare, or null: no format 1, no date,
-	 *                    or a list or the Cloudflare ranges missing or without a valid prefix.
+	 *                    or a list or the Cloudflare ranges missing, without a valid prefix
+	 *                    or (not for the shipped file) with one that is too wide.
 	 */
 	private static function clean( $data, bool $filter = true ): ?array {
 		if ( ! is_array( $data ) || 1 !== ( $data['format'] ?? null ) || ! is_string( $data['date'] ?? null )
@@ -202,7 +222,7 @@ class Lists {
 	 *
 	 * @param mixed $values List from JSON.
 	 * @param bool  $filter False: keep the list as it is, when it holds strings.
-	 * @return string[]
+	 * @return string[] Empty when one prefix is too wide, see the comment of the class.
 	 */
 	private static function prefixes( $values, bool $filter = true ): array {
 		if ( ! is_array( $values ) ) {
@@ -213,6 +233,9 @@ class Lists {
 		}
 		$kept = array();
 		foreach ( $values as $value ) {
+			if ( IpRanges::is_too_wide( $value ) ) {
+				return array();
+			}
 			if ( IpRanges::valid( $value ) ) {
 				$kept[ trim( $value ) ] = true;
 			}

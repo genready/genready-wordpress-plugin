@@ -146,6 +146,8 @@ class Uninstaller {
 	 * Clean up the current site.
 	 */
 	private function run_site(): void {
+		// First: a weekly event that still runs reads this option, and then writes nothing more. The revoke can take seconds.
+		delete_option( Check::OPTION );
 		try {
 			call_user_func( $this->revoke );
 		} catch ( \Throwable $e ) {

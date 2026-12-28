@@ -79,6 +79,7 @@ $done = sprintf( __( '%s is now in the list "You block these on purpose".', 'gen
 			<?php endforeach; ?>
 			<?php if ( $line['pages'] ) : ?>
 				<h4><?php esc_html_e( 'Refused pages', 'genready' ); ?></h4>
+				<p class="genready-bots__quiet"><?php esc_html_e( 'Text after a "?" is not shown here.', 'genready' ); ?></p>
 				<ul class="genready-bots__list">
 					<?php foreach ( $line['pages'] as $refused_page ) : ?>
 						<li><code><?php echo esc_html( $refused_page ); ?></code></li>

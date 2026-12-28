@@ -170,6 +170,15 @@ class ReportTest extends ReportTestCase {
 		$this->assertCount( 1, $data['rules'] );
 	}
 
+	// Apache also applies the .htaccess of the folder above, and we do not read that one.
+	public function test_a_site_in_a_folder_is_an_incomplete_look(): void {
+		$this->htaccess( '' );
+		foreach ( array( 'https://example.com/blog' => true, 'https://example.com/blog/' => true, 'https://example.com/' => false, 'https://example.com' => false ) as $home => $incomplete ) {
+			$this->options = array( 'home' => $home, 'siteurl' => $home );
+			$this->assertSame( $incomplete, $this->data()['rules_incomplete'], $home );
+		}
+	}
+
 	public function test_a_file_that_is_too_big_is_an_incomplete_look(): void {
 		$this->htaccess( self::DENY_ALL . str_repeat( "# a comment\n", 100000 ) );
 		$data = $this->data();

@@ -45,6 +45,9 @@ defined( 'ABSPATH' ) || exit;
  * - "Require expr", "<If>" and "<RequireNone>" with a user agent test;
  * - a RewriteCond test that is not a regex (< > -f -d -eq -strmatch expr), a rule of another file (an Include, or the .htaccess of a sub folder), the main server
  *   configuration, and a firewall or a cache of the host.
+ * - the .htaccess of a folder above the site. When the address of the site has a path (example.com/blog),
+ *   Apache applies that file too. It can belong to another site, so we do not read it: is_in_folder() is true
+ *   then, and RuleList says that the look was not complete;
  * - "=text" compares the whole text. No real user agent equals a short text, so it finds almost
  *   nothing, as Apache does.
  *
@@ -152,6 +155,13 @@ class ServerRules {
 			$files[]       = $file;
 		}
 		return $files;
+	}
+
+	/**
+	 * Whether the site lives in a folder of its address, so that a file above it can hold rules too.
+	 */
+	public function is_in_folder(): bool {
+		return '' !== $this->url_path( get_option( 'home' ) );
 	}
 
 	/**

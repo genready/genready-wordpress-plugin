@@ -251,8 +251,9 @@ class ListsTest extends TestCase {
 				'user-agent'          => 'GenReady-WordPress/' . GENREADY_VERSION,
 				'limit_response_size' => 200001,
 				'timeout'             => 10,
+				'redirection'         => 0,
 			)
-		)->andReturn( $this->response( $this->file_data( '2026-12-26', array( 'lists' => array_merge( $this->file_data()['lists'], array( 'gptbot' => array( '203.0.113.0/24', '0.0.0.0/0', 'x' ), 'other' => array( '1.1.1.0/24' ) ) ) ) ) ) );
+		)->andReturn( $this->response( $this->file_data( '2026-12-26', array( 'lists' => array_merge( $this->file_data()['lists'], array( 'gptbot' => array( '203.0.113.0/24', '203.0.113.0/33', 'x' ), 'other' => array( '1.1.1.0/24' ) ) ) ) ) ) );
 
 		$lists = new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) );
 		$this->assertTrue( $lists->refresh() );
@@ -306,6 +307,13 @@ class ListsTest extends TestCase {
 			'missing list'      => array( $lists( function ( $d ) { unset( $d['lists']['gptbot'] ); return $d; } ) ),
 			'list not an array' => array( $lists( function ( $d ) { $d['lists']['gptbot'] = 'x'; return $d; } ) ),
 			'no valid prefix'   => array( $lists( function ( $d ) { $d['lists']['gptbot'] = array( '0.0.0.0/0', '::/0', 'x' ); return $d; } ) ),
+			'IPv4 too wide'     => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = '16.0.0.0/11'; return $d; } ) ),
+			'IPv4, everybody'   => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = '0.0.0.0/0'; return $d; } ) ),
+			'IPv6 too wide'     => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = '2600::/23'; return $d; } ) ),
+			'IPv6, everybody'   => array( $lists( function ( $d ) { $d['lists']['gptbot'][] = ' ::/0 '; return $d; } ) ),
+			'wide cloudflare'   => array( $lists( function ( $d ) { $d['cloudflare'][] = '104.0.0.0/8'; return $d; } ) ),
+			'all /8 ranges'     => array( $lists( function ( $d ) { $d['lists']['gptbot'] = array_map( function ( $i ) { return "$i.0.0.0/8"; }, range( 0, 255 ) ); return $d; } ) ),
+			'a redirect'        => array( function ( self $test ) { return $test->response( $test->file_data( '2026-12-26' ), 301 ); } ),
 			'empty list'        => array( $lists( function ( $d ) { $d['lists']['gptbot'] = array(); return $d; } ) ),
 			'no lists'          => array( $good( array( 'lists' => null ) ) ),
 			'no cloudflare'     => array( $lists( function ( $d ) { unset( $d['cloudflare'] ); return $d; } ) ),
@@ -314,6 +322,74 @@ class ListsTest extends TestCase {
 	}
 
 	/** The answer of the old way: the first list, in catalog order, whose prefixes hold the address. */
+	public function test_the_widest_range_of_a_download(): void {
+		$data                      = $this->file_data( '2026-12-26' );
+		$data['lists']['gptbot'][] = '16.0.0.0/12';
+		$data['lists']['gptbot'][] = '2600::/24';
+		$this->assertTrue( $this->download( $this->response( $data ) ) );
+		$this->assertSame( array( '198.51.100.0/29', '16.0.0.0/12', '2600::/24' ), $this->options[ Lists::OPTION ]['lists']['gptbot'] );
+	}
+
+	// One range that is too wide spoils the copy: the last good one stays, and a bot never loses its list.
+	public function test_a_range_that_is_too_wide_keeps_the_last_good_copy(): void {
+		$good                     = $this->file_data( '2026-12-20' );
+		$good['lists']['gptbot']  = array( '203.0.113.0/24' );
+		$this->assertTrue( $this->download( $this->response( $good ) ) );
+		$wide                     = $this->file_data( '2026-12-26' );
+		$wide['lists']['gptbot']  = array( '203.0.0.0/8' );
+		$this->assertFalse( $this->download( $this->response( $wide ) ) );
+		$this->assertSame( '2026-12-20', $this->options[ Lists::OPTION ]['date'] );
+		$this->assertTrue( ( new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) ) )->confirms( 'GPTBot', '203.0.113.5' ) );
+	}
+
+	public function test_the_shipped_file_would_pass_as_a_download(): void {
+		$body = (string) file_get_contents( dirname( __DIR__, 3 ) . '/data/bot-lists.json' );
+		$this->assertTrue( $this->download( $this->response( $body ) ) );
+		foreach ( json_decode( $body, true )['lists'] as $id => $prefixes ) {
+			$this->assertCount( count( array_unique( $prefixes ) ), $this->options[ Lists::OPTION ]['lists'][ $id ], $id );
+		}
+	}
+
+	/** @dataProvider addresses_of_genready */
+	public function test_a_download_needs_https_on_a_live_site( string $base, string $type, bool $asks ): void {
+		$calls = 0;
+		Functions\when( 'wp_get_environment_type' )->justReturn( $type );
+		Functions\when( 'wp_remote_get' )->alias( function () use ( &$calls ) { ++$calls; return $this->response( $this->file_data( '2026-12-26' ) ); } );
+		$lists       = new class( $this->shipped( $this->file_data( '2026-01-01' ) ) ) extends Lists {
+			/** @var string */
+			public $base = '';
+			protected function api_base(): string {
+				return $this->base;
+			}
+		};
+		$lists->base = $base;
+		$this->assertSame( $asks, $lists->refresh() );
+		$this->assertSame( $asks ? 1 : 0, $calls );
+	}
+
+	public function addresses_of_genready(): array {
+		return array(
+			'live site, http'        => array( 'http://genready.example', 'production', false ),
+			'staging, http'          => array( 'http://genready.example', 'staging', false ),
+			'development site, http' => array( 'http://127.0.0.1:5002', 'development', true ),
+			'local site, http'       => array( 'http://127.0.0.1:5002', 'local', true ),
+			'live site, https'       => array( 'HTTPS://genready.example', 'production', true ),
+		);
+	}
+
+	// The plugin can be deleted while the download runs.
+	public function test_a_download_asks_before_it_writes(): void {
+		$log = array();
+		Functions\when( 'wp_remote_get' )->alias( function () use ( &$log ) { $log[] = 'download'; return $this->response( $this->file_data( '2026-12-26' ) ); } );
+		$lists = new Lists( $this->shipped( $this->file_data( '2026-01-01' ) ) );
+		foreach ( array( false, true ) as $answer ) {
+			$log = array();
+			$this->assertSame( $answer, $lists->refresh( function () use ( &$log, $answer ) { $log[] = 'asked'; return $answer; } ) );
+			$this->assertSame( array( 'download', 'asked' ), $log );
+			$this->assertCount( $answer ? 1 : 0, $this->updates );
+		}
+	}
+
 	private function scan( array $data, string $ip ): string {
 		foreach ( array_unique( array_filter( array_column( Catalog::BOTS, 'list' ) ) ) as $id ) {
 			if ( \GenReady\Bots\IpRanges::contains( $data['lists'][ $id ], $ip ) ) {
@@ -438,7 +514,9 @@ class ListsTest extends TestCase {
 	public function test_the_index_is_built_on_the_first_list_of_and_never_by_confirms(): void {
 		$lists = new Lists( $this->shipped( $this->file_data() ) );
 		$ref   = new \ReflectionProperty( Lists::class, 'index' );
-		$ref->setAccessible( true );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$ref->setAccessible( true ); // PHP 8.1 needs no call, and PHP 8.5 warns about it.
+		}
 		$lists->confirms( 'GPTBot', '198.51.100.1' );
 		$this->assertNull( $ref->getValue( $lists ), 'confirms() builds no index: the recorder must not pay for it.' );
 		$lists->list_of( '198.51.100.1' );

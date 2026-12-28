@@ -98,7 +98,7 @@ class HtaccessReader {
 	 *
 	 * @param string   $content  Text of the file.
 	 * @param float    $deadline Time (microtime) at which to stop, or 0 for no limit.
-	 * @param string[] $names    The directives to give (lower case): RULES or REFUSALS.
+	 * @param string[] $names    The directives to give (lower case): RULES, VARIABLES or REFUSALS.
 	 * @return \Generator Each: array with line, by (name of the marker around it, or ''), name (lower case), args (words).
 	 */
 	public function statements( string $content, float $deadline = 0.0, array $names = self::RULES ): \Generator {

@@ -7,8 +7,6 @@
 
 namespace GenReady\Bots;
 
-use GenReady\Bots\Logs\AllInOneSecurity;
-
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -55,9 +53,6 @@ final class FixSteps {
 	 * @return string[] Plain text.
 	 */
 	public static function steps( string $slug, string $rule, bool $later, string $name = '' ): array {
-		if ( Report::AIOS === $slug && in_array( $rule, AllInOneSecurity::NO_PAGE_RULES, true ) ) {
-			return self::no_page_rule( $rule );
-		}
 		if ( Report::WORDFENCE === $slug ) {
 			$steps = self::wordfence( $rule );
 		} elseif ( Report::AIOS === $slug ) {
@@ -159,7 +154,8 @@ final class FixSteps {
 			__( 'Open Wordfence, Tools, and click the tab Live Traffic.', 'genready' ),
 			__( 'Find a blocked visit of this bot and click it. Wordfence shows the reason there.', 'genready' ),
 			__( 'For a blocked address, open Wordfence, Firewall, and click the tab Blocking. Select the address in the list "Current blocks" and click Unblock.', 'genready' ),
-			__( 'For a firewall rule, click "Add Param to Firewall Allowlist" in the details of the visit, if Wordfence shows it.', 'genready' ),
+			__( 'For a firewall rule, look at the address of the blocked visit. If it has strange text in it, for example after a "?", change nothing: anyone can send a bot to such an address, and the rule is right to refuse it.', 'genready' ),
+			__( 'If the address is a normal page of your site, open the details of the visit. Click "Add Param to Firewall Allowlist" there, if Wordfence shows it.', 'genready' ),
 		);
 	}
 
@@ -197,12 +193,14 @@ final class FixSteps {
 			$steps = self::aios_php_rules( sprintf( __( 'Click "%1$s" and turn off "%2$s". Leave the other rules on.', 'genready' ), $section, $setting ) );
 			if ( 'Block fake Googlebots' === $rule ) {
 				$steps[1] .= ' ' . __( 'This rule looks up the name that belongs to the address of the visitor. When this lookup goes wrong, the rule can refuse the real Googlebot.', 'genready' );
+				return $steps;
 			}
-			return $steps;
+			return array_merge( self::right_or_wrong( $rule ), $steps );
 		}
 		if ( isset( self::AIOS_6G_RULES[ $rule ] ) ) {
 			/* translators: %s: name of a setting. */
-			return self::aios_php_rules( sprintf( __( 'Click "nG firewall rules", then "Show advanced options", and turn off only "%s".', 'genready' ), self::AIOS_6G_RULES[ $rule ] ) );
+			$steps = self::aios_php_rules( sprintf( __( 'Click "nG firewall rules", then "Show advanced options", and turn off only "%s".', 'genready' ), self::AIOS_6G_RULES[ $rule ] ) );
+			return 'Block user-agents' === $rule ? $steps : array_merge( self::right_or_wrong( $rule ), $steps );
 		}
 		if ( 'Block request methods' === $rule ) {
 			return array(
@@ -238,22 +236,21 @@ final class FixSteps {
 	}
 
 	/**
-	 * The text for a rule that does not guard the pages, see AllInOneSecurity::NO_PAGE_RULES. Its rows are not counted,
-	 * so this is only for safety.
+	 * The first steps for a rule of All-In-One Security that judges the request and not the visitor. A stranger can
+	 * publish a link to the site such as "/?u=https:x". The real Googlebot follows it, and the rule refuses this one
+	 * address correctly. Without these steps the owner turns the rule off for everybody. The log of the plugin has
+	 * the time and the rule, but not the address, and we keep no text after the "?". Only the server knows it.
 	 *
-	 * @param string $rule Name of the rule.
+	 * @param string $rule Name of the rule in its log.
 	 * @return string[]
 	 */
-	private static function no_page_rule( string $rule ): array {
-		$guards = array(
-			__( 'This rule protects your login page.', 'genready' ),
-			__( 'This rule protects the file xmlrpc.php.', 'genready' ),
-			__( 'This rule protects your comments.', 'genready' ),
-			__( 'This rule protects your forms.', 'genready' ),
-		);
+	private static function right_or_wrong( string $rule ): array {
 		return array(
-			$guards[ (int) array_search( $rule, AllInOneSecurity::NO_PAGE_RULES, true ) ],
-			__( 'An AI bot does not need that to read your pages, so leave it on.', 'genready' ),
+			'Block referrer strings' === $rule
+				? __( 'First find out if the rule is right. It looks at the page that a visit comes from, not at the bot. If the address of that page has strange text in it, the rule is right.', 'genready' )
+				: __( 'First find out if the rule is right. It looks at the address that was opened, not at the bot. Anyone can publish a link to your site with strange text in it, for example after a "?". When a bot follows that link, the rule is right to refuse it.', 'genready' ),
+			__( 'AIOS does not show the refused address, only the time: open AIOS, Dashboard, and click the tab Audit logs. Give the time of a refusal to your host and ask for the line in the access log of your site.', 'genready' ),
+			__( 'If only addresses with strange text were refused, leave the rule on and stop here. If normal pages of your site were refused too, go on with the next step.', 'genready' ),
 		);
 	}
 

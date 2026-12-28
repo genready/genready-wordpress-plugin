@@ -34,6 +34,8 @@ defined( 'ABSPATH' ) || exit;
 final class Tally {
 	/** Added to the key of a line for the answer 503. */
 	const LATER = ':later';
+	/** Start of the key of a company line, see Report::data(). */
+	const LIST_KEY = 'list:';
 
 	/** The answer of the firewall of All In One Security. */
 	const FIREWALL_STATUS = 403;
@@ -424,7 +426,7 @@ final class Tally {
 	 * @return string Key of the line.
 	 */
 	private function add_logged( string $slug, string $list_id, array $bots, int $count, int $last_at ): string {
-		$key = 1 === count( $bots ) ? $this->bot_line( $bots[0], false ) : $this->line( 'list:' . $list_id, $bots, $list_id, false );
+		$key = 1 === count( $bots ) ? $this->bot_line( $bots[0], false ) : $this->line( self::LIST_KEY . $list_id, $bots, $list_id, false );
 		$this->cause( $key, $slug )->add( $count, 0, $last_at );
 		$this->add_from_log( $key, $count );
 		return $key;

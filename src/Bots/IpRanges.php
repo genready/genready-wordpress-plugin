@@ -30,6 +30,26 @@ final class IpRanges {
 	);
 
 	/**
+	 * Shortest length in a list that was downloaded. The widest ranges of December 2026 are /16 (a bot) and /13
+	 * (Cloudflare) for IPv4, and /56 (a bot) and /29 (Cloudflare) for IPv6. The limits leave some room above them.
+	 */
+	const MIN_DOWNLOAD_LENGTH = array(
+		4  => 12,
+		16 => 24,
+	);
+
+	/**
+	 * Whether a prefix of a download is wider than we believe. Looks at the text only, because each prefix of a
+	 * stored copy comes here: "0.0.0.0/0" is too wide, and a text that is no prefix is a case for valid().
+	 *
+	 * @param mixed $prefix Prefix.
+	 */
+	public static function is_too_wide( $prefix ): bool {
+		return is_string( $prefix ) && 1 === preg_match( '~/(\d{1,3})\s*$~D', $prefix, $found )
+			&& self::MIN_DOWNLOAD_LENGTH[ false === strpos( $prefix, ':' ) ? 4 : 16 ] > (int) $found[1];
+	}
+
+	/**
 	 * Whether a prefix is good: "address/length" or one address. A length is 1 to 3
 	 * digits, not above 32 (IPv4) or 128 (IPv6) and not below the limit above.
 	 *

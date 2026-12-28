@@ -100,14 +100,46 @@ class FixStepsTest extends TestCase {
 		$this->assertStringNotContainsString( 'turn off only "Block request methods"', self::text( self::AIOS, 'Block request methods' ) );
 	}
 
-	// Such rows do not count (see AllInOneSecurity). A step that ends the protection must never come from them.
+	/** @return array<string,array{string}> */
+	public function request_rules(): array {
+		$rules = array_merge( array_keys( FixSteps::AIOS_PHP_RULES ), array_keys( FixSteps::AIOS_6G_RULES ) );
+		$rules = array_diff( $rules, array( 'Block fake Googlebots', 'Block user-agents' ) );
+		return array_combine( $rules, array_map( function ( $rule ) { return array( $rule ); }, $rules ) );
+	}
+
+	// Anybody can publish a link such as https://site.example/?u=https:x. The real Googlebot follows it, and the
+	// rule refuses this one address correctly. Then the rule must stay on.
+	/** @dataProvider request_rules */
+	public function test_a_rule_that_judges_the_request_is_looked_at_before_it_goes_off( string $rule ): void {
+		$steps = FixSteps::steps( self::AIOS, $rule, false );
+		$text  = implode( "\n", $steps );
+		$this->assertStringContainsString( 'First find out if the rule is right.', $steps[0] );
+		$this->assertStringContainsString( 'not at the bot', $steps[0] );
+		$this->assertStringContainsString( 'Audit logs', $steps[1] );
+		$this->assertStringContainsString( 'does not show the refused address', $steps[1] );
+		$this->assertStringContainsString( 'leave the rule on and stop here', $steps[2] );
+		$this->assertLessThan( stripos( $text, 'and turn off' ), strpos( $text, 'leave the rule on' ) );
+		$this->assertSame( 'Block referrer strings' !== $rule, false !== strpos( $steps[0], 'Anyone can publish a link' ), 'A link cannot choose the page that a bot comes from.' );
+	}
+
+	public function test_a_rule_that_judges_the_bot_has_no_such_step(): void {
+		foreach ( array( 'Block fake Googlebots', 'Block user-agents', 'Blocked user agents', 'Blocked IPs' ) as $rule ) {
+			$this->assertStringNotContainsString( 'if the rule is right', self::text( self::AIOS, $rule ), $rule );
+		}
+	}
+
+	public function test_a_firewall_rule_of_wordfence_is_looked_at_before_an_exception(): void {
+		$text = self::text( 'wordfence' );
+		$this->assertStringContainsString( 'anyone can send a bot to such an address', $text );
+		$this->assertLessThan( strpos( $text, 'Add Param to Firewall Allowlist' ), strpos( $text, 'anyone can send a bot' ) );
+	}
+
+	// Such rows do not count (see AllInOneSecurity), so no line names these rules. If one does, the rule stays on.
 	public function test_a_rule_that_blocks_no_page_stays_on(): void {
-		$what = array( 'login page', 'xmlrpc.php', 'comments', 'forms' );
-		foreach ( AllInOneSecurity::NO_PAGE_RULES as $i => $rule ) {
+		foreach ( AllInOneSecurity::NO_PAGE_RULES as $rule ) {
 			$text = self::text( self::AIOS, $rule );
-			$this->assertStringContainsString( $what[ $i ], $text );
-			$this->assertStringContainsString( 'leave it on', $text );
-			$this->assertStringNotContainsString( 'urn off', $text );
+			$this->assertStringContainsString( 'If that is the login page, comments or forms, leave the rule on.', $text );
+			$this->assertLessThan( stripos( $text, 'turn off only' ), strpos( $text, 'leave the rule on' ), $rule );
 		}
 	}
 

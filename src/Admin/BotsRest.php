@@ -19,9 +19,6 @@ defined( 'ABSPATH' ) || exit;
  * manage_options, the nonce of wp.apiFetch, and never the status 401 or 403.
  */
 final class BotsRest {
-	/** Start of the key of a company line, see Report::data(). */
-	const LIST_KEY = 'list:';
-
 	/**
 	 * The switch.
 	 *
@@ -144,8 +141,8 @@ final class BotsRest {
 			return false;
 		}
 		$name = substr( $key, -strlen( Tally::LATER ) ) === Tally::LATER ? substr( $key, 0, -strlen( Tally::LATER ) ) : $key;
-		if ( 0 === strpos( $name, self::LIST_KEY ) ) {
-			return array() !== Catalog::bots_of_list( substr( $name, strlen( self::LIST_KEY ) ) );
+		if ( 0 === strpos( $name, Tally::LIST_KEY ) ) {
+			return array() !== Catalog::bots_of_list( substr( $name, strlen( Tally::LIST_KEY ) ) );
 		}
 		return isset( Catalog::BOTS[ $name ] );
 	}

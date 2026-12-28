@@ -272,6 +272,14 @@ class UninstallTest extends TestCase {
 		$this->assertSame( array( 'other_option' => 'keep' ), $this->options );
 	}
 
+	// A weekly download that still runs reads this option before it writes, see Check::run_weekly().
+	public function test_the_switch_goes_before_everything_else(): void {
+		$this->options = array( Check::OPTION => '1', Lists::OPTION => array( 'date' => 'x' ) );
+		$seen          = null;
+		$this->uninstaller( function () use ( &$seen ) { $seen = $this->options; } )->run();
+		$this->assertSame( array( Lists::OPTION ), array_keys( $seen ), 'The revoke is a call to another server and can take seconds.' );
+	}
+
 	public function broken_file(): array {
 		return array(
 			'all works'              => array( false ),

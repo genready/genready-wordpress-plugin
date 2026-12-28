@@ -169,6 +169,7 @@ class TextsTest extends TestCase {
 		$this->assertStringContainsString( 'We read its log to fill the gap. The log starts on 27 December.', $text );
 		$this->assertStringContainsString( 'WP Rocket answers many visits from its cache', $text );
 		$this->assertStringContainsString( 'your host or by Cloudflare', $text );
+		$this->assertStringContainsString( 'We count that as a page.', $text );
 		$empty = Texts::limits( $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'log_empty' => true ) ) ) ) ) );
 		$this->assertStringContainsString( 'Its log has no entry yet.', implode( "\n", $empty ) );
 	}

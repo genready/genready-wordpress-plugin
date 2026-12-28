@@ -299,6 +299,12 @@ class BotsViewTest extends TestCase {
 		$this->assertStringNotContainsString( 'data-genready-bots="purpose"', $html );
 	}
 
+	// The store keeps no text after the "?", so "/" in this list can be the address "/?u=https:x".
+	public function test_the_refused_pages_say_what_is_left_out(): void {
+		$text = $this->text( array( 'refused' => array( $this->screen_line( array( 'pages' => array( '/pricing/' ) ) ) ) ) );
+		$this->assertStringContainsString( 'Refused pages Text after a "?" is not shown here.', $text );
+	}
+
 	public function test_a_rule_names_its_plugin_as_the_list_of_plugins_does(): void {
 		$text = $this->text( array( 'rules' => array( $this->screen_rule( array( 'by' => 'All In One WP Security' ) ) ) ) );
 		$this->assertStringContainsString( 'This part of the file belongs to All-In-One Security (AIOS).', $text );

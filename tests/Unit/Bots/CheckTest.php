@@ -29,6 +29,8 @@ class CheckTest extends TestCase {
 	private $multisite = false;
 	/** @var bool */
 	private $ajax = false;
+	/** @var bool */
+	private $admin = true;
 	/** @var RecordingWpdb */
 	private $db;
 	/** @var string[] What happened, in order. */
@@ -43,6 +45,7 @@ class CheckTest extends TestCase {
 		$GLOBALS['wpdb'] = $this->db;
 		Monkey\Functions\when( '__' )->returnArg( 1 );
 		Monkey\Functions\when( 'is_multisite' )->alias( function () { return $this->multisite; } );
+		Monkey\Functions\when( 'current_user_can' )->alias( function ( $right ) { return 'manage_options' === $right && $this->admin; } );
 		Monkey\Functions\when( 'wp_doing_ajax' )->alias( function () { return $this->ajax; } );
 		Monkey\Functions\when( 'dbDelta' )->alias( function () { $this->log[] = 'table'; return array(); } );
 		$this->make_options();
@@ -174,8 +177,9 @@ class CheckTest extends TestCase {
 				$this->log = &$log;
 			}
 
-			public function refresh(): bool {
+			public function refresh( ?callable $may_store = null ): bool {
 				$this->log[] = 'download';
+				$this->log[] = null === $may_store || $may_store() ? 'may store' : 'may not store';
 				return false; // The server does not answer.
 			}
 		};
@@ -459,6 +463,17 @@ class CheckTest extends TestCase {
 		$this->assertSame( array(), $this->events );
 	}
 
+	// admin-post.php runs admin_init for a visitor without a login too.
+	public function test_maintain_does_nothing_for_a_user_who_is_no_administrator(): void {
+		$check        = $this->turned_on();
+		$this->events = array();
+		$this->put_old_file();
+		$this->admin  = false;
+		$check->maintain();
+		$this->assertSame( array( array(), array() ), array( $this->log, $this->events ) );
+		$this->assertSame( 'old', $this->early()->state() );
+	}
+
 	public function test_a_file_that_the_owner_deleted_stays_away_until_the_weekly_event(): void {
 		$check = $this->turned_on();
 		unlink( $this->mu_file() );
@@ -475,6 +490,30 @@ class CheckTest extends TestCase {
 		$this->assertSame( 'early', $check->mode() );
 		$this->assertContains( 'download', $this->log );
 		$this->assertCount( 1, $this->events );
+	}
+
+	/** @dataProvider switches */
+	public function test_the_download_reads_the_switch_again_before_it_writes( ?string $during, string $answer ): void {
+		$check = $this->turned_on();
+		$reads = 0;
+		$this->db->after_read = function () use ( &$reads, $during ) {
+			// The two reads of run_weekly(). Then the download runs, and somebody deletes the plugin.
+			if ( 2 === ++$reads ) {
+				$this->options            = null === $during ? array() : array( Check::OPTION => $during );
+				$this->db->option_error   = 'error' === $during ? 'server has gone away' : '';
+			}
+		};
+		$check->run_weekly();
+		$this->assertContains( 'download', $this->log );
+		$this->assertContains( $answer, $this->log );
+	}
+
+	public function switches(): array {
+		return array(
+			'still on'           => array( '1', 'may store' ),
+			'off'                => array( null, 'may not store' ),
+			'no answer from the database' => array( 'error', 'may not store' ),
+		);
 	}
 
 	/** @dataProvider moments */
