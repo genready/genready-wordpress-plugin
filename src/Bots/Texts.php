@@ -94,8 +94,12 @@ final class Texts {
 	 * The words for the bots of a line that a block list or a log uses. The label is the name of a company.
 	 *
 	 * @param array $line Line of Report::data().
+	 * @return string '' when the label is the only name, as for Googlebot.
 	 */
 	public static function names( array $line ): string {
+		if ( array( $line['label'] ) === $line['names'] ) {
+			return '';
+		}
 		/* translators: %s: name of a bot, or names, for example "OAI-SearchBot". */
 		return sprintf( _n( 'Name in block lists: %s', 'Names in block lists: %s', count( $line['names'] ), 'genready' ), wp_sprintf( '%l', $line['names'] ) );
 	}

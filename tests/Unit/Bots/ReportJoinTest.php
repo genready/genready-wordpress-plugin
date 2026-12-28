@@ -138,6 +138,12 @@ class ReportJoinTest extends ReportTestCase {
 		$this->assertSame( array( false ), array_column( $data['on_purpose'], 'undo' ), 'The choice is at the two bots.' );
 	}
 
+	public function test_a_stored_choice_that_is_no_text_is_left_out(): void {
+		$data = $this->shared( array( array( 'GPTBot' ), new \stdClass(), null, 7, 'GPTBot' ) );
+		$this->assertSame( array(), $data['failed'] );
+		$this->assertSame( array( 'GPTBot' ), $data['refused'][0]['chosen'] );
+	}
+
 	public function test_the_line_itself_on_purpose_has_undo(): void {
 		$data = $this->shared( array( 'list:oai-searchbot+gptbot' ) );
 		$this->assertSame( array( true ), array_column( $data['on_purpose'], 'undo' ) );

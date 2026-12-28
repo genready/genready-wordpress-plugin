@@ -262,6 +262,7 @@ class ReportTest extends ReportTestCase {
 	// All In One Security then logs the public address of the server, which is on no list and is no proxy that we know.
 	public function test_a_program_in_front_on_the_same_server(): void {
 		$this->site['loopback'] = true;
+		$this->options['aio_wp_security_configs'] = array( 'aiowps_ip_retrieve_method' => '0' );
 		$this->aios_log( array() );
 		$this->assertSame( array(), $this->data()['proxy'], 'Not early: the recorder sees the refusals.' );
 		$this->early( self::AIOS );
@@ -272,6 +273,50 @@ class ReportTest extends ReportTestCase {
 		$this->assertSame( array( 'cloudflare' ), array_column( $this->data()['proxy'], 'kind' ) );
 		$this->aios_log( array(), array( 'oldest' => 0 ) );
 		$this->assertSame( array(), $this->data()['proxy'], 'An empty log hides nothing.' );
+	}
+
+	/** The option of All In One Security, and whether it proves that the plugin uses REMOTE_ADDR. */
+	public function address_settings(): array {
+		$key = 'aiowps_ip_retrieve_method';
+		return array(
+			'REMOTE_ADDR'           => array( array( $key => '0' ), true ),
+			'REMOTE_ADDR, a number' => array( array( $key => 0 ), true ),
+			'empty'                 => array( array( $key => '' ), true ),
+			'no such key'           => array( array( 'other' => '1' ), true ),
+			'Cloudflare'            => array( array( $key => '1' ), false ),
+			'X-Forwarded-For'       => array( array( $key => '2' ), false ),
+			'an array as value'     => array( array( $key => array( '0' ) ), false ),
+			'an object as value'    => array( array( $key => new \stdClass() ), false ),
+			'no option'             => array( false, false ),
+			'a text'                => array( 'broken', false ),
+			'an object'             => array( new \stdClass(), false ),
+		);
+	}
+
+	/** @dataProvider address_settings */
+	public function test_a_program_in_front_is_a_gap_only_with_remote_addr( $option, bool $is_gap ): void {
+		$this->site['loopback'] = true;
+		$this->options['aio_wp_security_configs'] = $option;
+		$this->early( self::AIOS );
+		$this->aios_log( array() );
+		$data = $this->data();
+		$this->assertSame( $is_gap ? array( 'loopback' ) : array(), array_column( $data['proxy'], 'kind' ) );
+		$this->assertSame( array(), $data['failed'] );
+	}
+
+	public function test_the_settings_of_all_in_one_security_are_read_only_when_needed(): void {
+		$names = array();
+		Functions\when( 'get_option' )->alias( function ( $name, $fallback = false ) use ( &$names ) { $names[] = $name; return $fallback; } );
+		$this->early( self::AIOS );
+		$this->aios_log( array() );
+		$this->data();
+		$this->site['loopback'] = true;
+		$this->aios_log( array( $this->aios_row( 'googlebot', 2 ) ) );
+		$this->data();
+		$this->assertNotContains( 'aio_wp_security_configs', $names );
+		$this->aios_log( array() );
+		$this->data();
+		$this->assertContains( 'aio_wp_security_configs', $names );
 	}
 
 	public function test_no_address_leaves_the_real_readers(): void {

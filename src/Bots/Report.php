@@ -416,7 +416,7 @@ class Report {
 			$data['early'][ $place ] = self::with_log( $data['early'][ $place ], $log, $start );
 		}
 		$proxies = $log['proxy'];
-		if ( $is_early && ! empty( $this->site['loopback'] ) && ! $proxies && ! $log['rows'] && $log['oldest'] > 0 ) {
+		if ( $is_early && ! empty( $this->site['loopback'] ) && ! $proxies && ! $log['rows'] && $log['oldest'] > 0 && self::aios_uses_remote_addr() ) {
 			$proxies[] = array(
 				'kind'    => self::KIND_LOOPBACK,
 				'count'   => 0,
@@ -426,6 +426,18 @@ class Report {
 		}
 		$data['proxy'] = $this->with_proxy( $data['proxy'], self::AIOS, $proxies, ! $is_early );
 		return $data;
+	}
+
+	/**
+	 * Whether All-In-One Security takes the address of the visitor from REMOTE_ADDR. It keeps the number of its
+	 * choice as a text: '0' is REMOTE_ADDR, and it uses that one too when the choice is empty or missing. With another
+	 * choice, a program in front on the same server hides nothing.
+	 *
+	 * @return bool False also when the option has another shape: then we cannot prove it.
+	 */
+	private static function aios_uses_remote_addr(): bool {
+		$settings = get_option( 'aio_wp_security_configs' );
+		return is_array( $settings ) && in_array( $settings['aiowps_ip_retrieve_method'] ?? '', array( '0', 0, '' ), true );
 	}
 
 	/**
@@ -487,7 +499,7 @@ class Report {
 		// Without an entry of a log, visits and refusals are of the same days.
 		$covers  = $counted && ( ! $tally->has_logged() || ( '' !== $first && $first <= $day ) );
 		$purpose = get_option( Check::PURPOSE, array() );
-		$purpose = is_array( $purpose ) ? $purpose : array();
+		$purpose = is_array( $purpose ) ? array_filter( $purpose, 'is_string' ) : array();
 		foreach ( $tally->lines( $counted, $covers ) as $line ) {
 			foreach ( $line['by'] as $i => $cause ) {
 				$line['by'][ $i ] = array(

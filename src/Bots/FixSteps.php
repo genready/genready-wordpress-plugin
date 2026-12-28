@@ -83,7 +83,7 @@ final class FixSteps {
 	 */
 	public static function address( string $slug, string $kind ): array {
 		$is_cloudflare = Log::CLOUDFLARE === $kind;
-		$warning       = __( 'This is right only if every visit comes through Cloudflare. Otherwise a visitor can pretend to have another address.', 'genready' );
+		$warning       = __( 'This is right only if every visit comes through Cloudflare. Otherwise a visitor can pretend to have another address. If you do not know, ask your host.', 'genready' );
 		$ask           = __( 'Ask your host which choice gives the address of the visitor. With a wrong choice, a visitor can pretend to have another address.', 'genready' );
 		if ( Report::WORDFENCE === $slug ) {
 			return array(

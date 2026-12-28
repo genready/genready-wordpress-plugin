@@ -261,6 +261,12 @@ class BotsViewTest extends TestCase {
 		$this->assertStringContainsString( 'Names in block lists: Claude-User, Claude-SearchBot, and ClaudeBot', $text );
 	}
 
+	public function test_the_name_is_not_said_twice(): void {
+		$text = $this->text( array( 'refused' => array( $this->screen_line() ) ) );
+		$this->assertStringContainsString( 'Your site refuses Googlebot 230 of 2,130 visits', $text );
+		$this->assertStringNotContainsString( 'in block lists', $text );
+	}
+
 	public function test_a_shared_address_names_all_its_bots_and_a_block_on_purpose(): void {
 		$shared = array( 'key' => 'list:oai-searchbot+gptbot', 'label' => 'OpenAI (OAI-SearchBot or GPTBot)', 'names' => array( 'OAI-SearchBot', 'GPTBot' ), 'could_be' => array( 'OpenAI', 'GPTBot' ), 'shared' => true, 'total' => null, 'read' => null );
 		$text   = $this->text( array( 'refused' => array( $this->screen_line( $shared ) ), 'unsure' => array( 'OpenAI', 'GPTBot' ) ) );

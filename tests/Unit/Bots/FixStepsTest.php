@@ -188,6 +188,8 @@ class FixStepsTest extends TestCase {
 		$this->assertSame( 'Open AIOS, Settings, and click the tab Advanced settings.', $cloudflare[0] );
 		$this->assertStringContainsString( '"HTTP_CF_CONNECTING_IP"', $cloudflare[1] );
 		$this->assertStringContainsString( 'only if every visit comes through Cloudflare', $cloudflare[1] );
+		$this->assertStringEndsWith( 'If you do not know, ask your host.', $cloudflare[1] );
+		$this->assertStringEndsWith( 'If you do not know, ask your host.', FixSteps::address( 'wordfence', 'cloudflare' )[1] );
 		$this->assertSame( 'Click Save settings.', $cloudflare[2] );
 		foreach ( array( 'server', 'loopback' ) as $kind ) {
 			$this->assertStringContainsString( 'Ask your host', FixSteps::address( self::AIOS, $kind )[1] );
