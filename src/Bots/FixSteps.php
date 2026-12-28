@@ -7,11 +7,15 @@
 
 namespace GenReady\Bots;
 
+use GenReady\Bots\Logs\AllInOneSecurity;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Steps for the plugins that we tested, else general steps. Each step list is the smallest change: allow the
- * bot, or turn off one rule. No step says to end the protection.
+ * bot, or turn off one rule. No step says to end the protection, or to remove a line of .htaccess: a line
+ * that refuses an AI bot often refuses attackers too. A step can have more lines after its text, joined with
+ * "\n": these are lines for the file, and the view shows them as code.
  *
  * The names of menus and settings are those of Wordfence 9.2.1, All-In-One Security 5.5.1 and Kadence
  * Security 10.0.10. They stay in English on purpose when a language has no translation of them.
@@ -28,7 +32,6 @@ final class FixSteps {
 		'Block fake Googlebots'     => array( 'Internet bot settings', 'Block fake Googlebots' ),
 		'Bad query strings'         => array( 'URL security', 'Deny bad query strings' ),
 		'Advanced character filter' => array( 'String filtering', 'Enable advanced character string filter' ),
-		'Proxy comment posting'     => array( 'Comment protection', 'Forbid proxy comment posting' ),
 	);
 
 	/** All-In-One Security: rule of the 6G firewall in its log => setting behind "Show advanced options". */
@@ -37,7 +40,6 @@ final class FixSteps {
 		'Block request strings'  => 'Block request strings',
 		'Block query strings'    => 'Block query strings',
 		'Block referrer strings' => 'Block referrers',
-		'Block request methods'  => 'Block request methods',
 	);
 
 	/**
@@ -50,6 +52,9 @@ final class FixSteps {
 	 * @return string[] Plain text.
 	 */
 	public static function steps( string $slug, string $rule, bool $later, string $name = '' ): array {
+		if ( Report::AIOS === $slug && in_array( $rule, AllInOneSecurity::NO_PAGE_RULES, true ) ) {
+			return self::no_page_rule( $rule );
+		}
 		if ( Report::WORDFENCE === $slug ) {
 			$steps = self::wordfence( $rule );
 		} elseif ( Report::AIOS === $slug ) {
@@ -83,8 +88,12 @@ final class FixSteps {
 			$steps = self::edit_file( $rule );
 			// WordPress writes no rule about bots. Somebody put the line into its part of the file.
 			if ( '' !== $rule['by'] && 'WordPress' !== $rule['by'] ) {
-				/* translators: %s: name of a plugin. */
-				array_unshift( $steps, sprintf( __( '%s wrote this part of the file. Look in its settings for a list of blocked bots and change it there. If you change the file yourself, the plugin can write the line again.', 'genready' ), $rule['by'] ) );
+				array_unshift(
+					$steps,
+					/* translators: %s: name of a plugin. */
+					sprintf( __( 'Look for %s in your list of plugins. If it is there, take the bot off its list of blocked bots and stop here. The plugin writes the file again, so a change in the file does not stay.', 'genready' ), $rule['by'] ),
+					__( 'If no plugin has this name, change the file yourself with the next steps.', 'genready' )
+				);
 			}
 		}
 		$steps[] = __( 'Load this tab again. The warning is gone when the rule no longer fits the bot.', 'genready' );
@@ -114,7 +123,7 @@ final class FixSteps {
 			return array(
 				__( 'Open Wordfence, Firewall, and click the tab Blocking.', 'genready' ),
 				__( 'Find the country rule in the list "Current blocks".', 'genready' ),
-				__( 'Allow the country that the bot comes from. Wordfence itself recommends to allow the United States, because Google and many other bots are there.', 'genready' ),
+				__( 'Allow the United States first. Most of these bots come from there.', 'genready' ),
 			);
 		}
 		$limit = self::wordfence_limit( $reason );
@@ -175,13 +184,21 @@ final class FixSteps {
 			/* translators: 1: name of a section, 2: name of a setting. */
 			$steps = self::aios_php_rules( sprintf( __( 'Click "%1$s" and turn off "%2$s". Leave the other rules on.', 'genready' ), $section, $setting ) );
 			if ( 'Block fake Googlebots' === $rule ) {
-				$steps[1] .= ' ' . __( 'This rule looks up the name that belongs to the address of the visitor. When the lookup fails, it refuses the real Googlebot.', 'genready' );
+				$steps[1] .= ' ' . __( 'This rule looks up the name that belongs to the address of the visitor. When this lookup goes wrong, the rule can refuse the real Googlebot.', 'genready' );
 			}
 			return $steps;
 		}
 		if ( isset( self::AIOS_6G_RULES[ $rule ] ) ) {
 			/* translators: %s: name of a setting. */
 			return self::aios_php_rules( sprintf( __( 'Click "nG firewall rules", then "Show advanced options", and turn off only "%s".', 'genready' ), self::AIOS_6G_RULES[ $rule ] ) );
+		}
+		if ( 'Block request methods' === $rule ) {
+			return array(
+				__( 'Open AIOS, Firewall, and click the tab PHP rules.', 'genready' ),
+				__( 'Click "nG firewall rules", then "Show advanced options", and find "Block request methods". Each method has a switch of its own: DEBUG, MOVE, PUT and TRACK.', 'genready' ),
+				__( 'A bot reads a page with the method GET, which is not in this list. So leave the switches on. Turn off PUT only if a shop or another service needs it.', 'genready' ),
+				__( 'If you change a switch, click Save PHP firewall settings.', 'genready' ),
+			);
 		}
 		if ( 'Blocked user agents' === $rule || 'Blocked IPs' === $rule ) {
 			return array(
@@ -194,17 +211,45 @@ final class FixSteps {
 		}
 		if ( '' !== $rule ) {
 			return array(
-				__( 'Open AIOS and look in the menus Firewall and Brute Force.', 'genready' ),
 				/* translators: %s: name of a rule. */
-				sprintf( __( 'Find the rule "%s" and turn off only this rule.', 'genready' ), $rule ),
-				__( 'Save the settings of that page.', 'genready' ),
+				sprintf( __( 'Open AIOS and find the rule "%s". Look in the menu Firewall first.', 'genready' ), $rule ),
+				self::look_first(),
+				__( 'If it blocks normal pages, turn off only this rule and save the settings.', 'genready' ),
 			);
 		}
 		return array(
 			__( 'Open AIOS, Dashboard, and click the tab Audit logs. Look for an entry at the time of the last refusal. It names the rule.', 'genready' ),
-			__( 'Turn off only that rule. Most rules are in AIOS, Firewall, on the tab PHP rules.', 'genready' ),
-			__( 'If there is no entry, look at the tabs Locked IP addresses and Permanent block list in AIOS, Dashboard. Release the address that was locked at that time.', 'genready' ),
+			self::look_first(),
+			__( 'If it blocks normal pages, turn off only that rule. Most rules are in AIOS, Firewall, on the tab PHP rules.', 'genready' ),
+			__( 'If there is no entry, look in AIOS, Dashboard, for the address that was blocked at that time. The button is "Unlock" on the tab Locked IP addresses and "Unblock" on the tab Permanent block list.', 'genready' ),
 		);
+	}
+
+	/**
+	 * The text for a rule that blocks no page, see AllInOneSecurity::NO_PAGE_RULES. Its rows are not counted,
+	 * so this is only for safety.
+	 *
+	 * @param string $rule Name of the rule.
+	 * @return string[]
+	 */
+	private static function no_page_rule( string $rule ): array {
+		$guards = array(
+			__( 'This rule protects your login page.', 'genready' ),
+			__( 'This rule protects the file xmlrpc.php.', 'genready' ),
+			__( 'This rule protects your comments.', 'genready' ),
+			__( 'This rule protects your forms.', 'genready' ),
+		);
+		return array(
+			$guards[ (int) array_search( $rule, AllInOneSecurity::NO_PAGE_RULES, true ) ],
+			__( 'An AI bot does not need that to read your pages, so leave it on.', 'genready' ),
+		);
+	}
+
+	/**
+	 * What to look at before a rule of All-In-One Security goes off that we do not know.
+	 */
+	private static function look_first(): string {
+		return __( 'Read what the rule protects. If that is the login page, comments or forms, leave the rule on. An AI bot does not need them.', 'genready' );
 	}
 
 	/**
@@ -256,31 +301,90 @@ final class FixSteps {
 	}
 
 	/**
-	 * Steps to change a line in .htaccess by hand.
+	 * Steps to change .htaccess by hand. They add a line and remove none, so what the file blocks stays blocked.
 	 *
 	 * @param array $rule Rule of Report::data().
 	 * @return string[]
 	 */
 	private static function edit_file( array $rule ): array {
-		$is_condition = 1 === preg_match( '/^\s*RewriteCond\b/i', $rule['text'] );
-		// A condition with "!" fits everybody except the names in it.
-		$is_negated = 1 === preg_match( '/^\s*RewriteCond\s+\S+\s+["\']?!/i', $rule['text'] );
-
-		$steps = array(
-			/* translators: %s: name of a file, for example .htaccess. */
-			sprintf( __( 'Make a copy of the file %s first. A mistake in it can stop your whole site. If you never changed this file, send these steps to your host or your developer.', 'genready' ), $rule['file'] ),
-			/* translators: %d: line number. */
-			sprintf( __( 'Open the file and go to line %d.', 'genready' ), $rule['line'] ),
-			$is_negated
-				? __( 'The "!" means "everybody except". Add the name of the bot that you want to let in to the names in this line, with a "|" between them.', 'genready' )
-				: __( 'Take out only the part that fits the bot, and the "|" beside it. A general word such as "bot" or "crawl" fits many bots at once.', 'genready' ),
-		);
-		if ( $is_condition ) {
-			$steps[] = __( 'If no name is left in the line, do not remove this line alone: the RewriteRule below it can then refuse every visitor. Remove that RewriteRule and all RewriteCond lines directly above it together.', 'genready' );
-		} else {
-			$steps[] = __( 'If the whole line is about this bot, remove the line.', 'genready' );
-		}
+		$steps   = 1 === preg_match( '/^\s*RewriteCond\b/i', $rule['text'] ) ? self::add_condition( $rule ) : self::unset_variable( $rule );
 		$steps[] = __( 'Save the file and open your home page. If you see an error, put the copy back.', 'genready' );
+		array_unshift(
+			$steps,
+			/* translators: %s: name of a file, for example .htaccess. */
+			sprintf( __( 'Make a copy of the file %s first. A mistake in it can stop your whole site. If you never changed this file, send these steps to your host or your developer.', 'genready' ), $rule['file'] )
+		);
 		return $steps;
+	}
+
+	/**
+	 * Steps for a RewriteCond. One more condition that is false for the bot stops the rule for this bot only.
+	 * It works for a list with [OR], for a word such as "bot", and for "everybody except" ("!"). With an [OR]
+	 * in the condition above it, the new condition would do nothing.
+	 *
+	 * @param array $rule Rule of Report::data().
+	 * @return string[]
+	 */
+	private static function add_condition( array $rule ): array {
+		$lines = array();
+		foreach ( $rule['bots'] as $bot ) {
+			$lines[] = "RewriteCond %{HTTP_USER_AGENT} !$bot [NC]";
+		}
+		return array(
+			/* translators: %d: line number. */
+			sprintf( __( 'Open the file and go to line %d. Find the first line below it that starts with RewriteRule.', 'genready' ), $rule['line'] ),
+			__( 'Look at the last RewriteCond line above that RewriteRule. If OR is in the brackets at its end, take it out: [NC,OR] becomes [NC], and [OR] goes away.', 'genready' ),
+			self::with_lines( __( 'Add these lines directly above that RewriteRule. Keep only the lines of the bots that you want to let in.', 'genready' ), $lines ),
+		);
+	}
+
+	/**
+	 * Steps for a SetEnvIf or BrowserMatch. A later line takes the variable away from the bot.
+	 *
+	 * @param array $rule Rule of Report::data().
+	 * @return string[]
+	 */
+	private static function unset_variable( array $rule ): array {
+		$names = self::variables( $rule['text'] );
+		$lines = array();
+		foreach ( $rule['bots'] as $bot ) {
+			$lines[] = "SetEnvIfNoCase User-Agent \"$bot\" !" . implode( ' !', $names ? $names : array( 'NAME' ) );
+		}
+		$steps = array(
+			/* translators: %d: line number. */
+			sprintf( __( 'Open the file and go to line %d. The word at its end is the name of a mark that the line gives to the bot. Another line in the file refuses every visitor with this mark.', 'genready' ), $rule['line'] ),
+			__( 'Find the last line in the file that gives the same mark. It starts with SetEnvIf or BrowserMatch.', 'genready' ),
+			self::with_lines( __( 'Add these lines directly below it. Keep only the lines of the bots that you want to let in.', 'genready' ), $lines ),
+		);
+		if ( ! $names ) {
+			$steps[] = __( 'In the new lines, write the name of the mark in place of NAME. Keep the "!" before it.', 'genready' );
+		}
+		return $steps;
+	}
+
+	/**
+	 * The variables that a SetEnvIf or BrowserMatch line sets.
+	 *
+	 * @param string $text The line, cut at ServerRules::MAX_TEXT.
+	 * @return string[] Empty when the end of the line is not there.
+	 */
+	private static function variables( string $text ): array {
+		$is_cut = strlen( $text ) >= ServerRules::MAX_TEXT && '...' === substr( $text, -3 );
+		$start  = '/^\s*(?:SetEnvIf(?:NoCase)?\s+\S+|BrowserMatch(?:NoCase)?)\s+(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|(?:\\\\.|[^\s\\\\])+)\s/i';
+		if ( $is_cut || 1 !== preg_match( $start, $text, $found ) ) {
+			return array();
+		}
+		preg_match_all( '/(?<=\s)([\w.-]+)(?:=(?:"[^"]*"|\S*))?(?=\s|$)/', ' ' . substr( $text, strlen( $found[0] ) ), $names );
+		return $names[1];
+	}
+
+	/**
+	 * A step with lines for the file, see the comment of the class.
+	 *
+	 * @param string   $text  The step.
+	 * @param string[] $lines Lines.
+	 */
+	private static function with_lines( string $text, array $lines ): string {
+		return $text . "\n" . implode( "\n", $lines );
 	}
 }

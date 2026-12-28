@@ -39,7 +39,7 @@ $done = sprintf( __( '%s is now in the list "You block these on purpose".', 'gen
 	<?php endif; ?>
 	<?php if ( 0 === $line['read'] ) : ?>
 		<?php /* translators: %s: name of a bot. */ ?>
-		<p><?php echo esc_html( sprintf( __( '%s got no page.', 'genready' ), $label ) ); ?></p>
+		<p><?php echo esc_html( sprintf( __( 'We saw no visit where %s got a page.', 'genready' ), $label ) ); ?></p>
 	<?php endif; ?>
 	<?php if ( 1 === count( $line['by'] ) ) : ?>
 		<p><?php esc_html_e( 'Refused by:', 'genready' ); ?> <?php echo esc_html( Texts::cause( $causes[0] ) ); ?></p>

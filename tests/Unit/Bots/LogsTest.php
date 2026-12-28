@@ -364,6 +364,25 @@ class LogsTest extends TestCase {
 		$this->assertStringNotContainsString( 'stacktrace', implode( ' ', $this->db->statements ) );
 	}
 
+	// They guard the login page, xmlrpc.php, comments and forms. No bot loses a page by them.
+	public function test_a_rule_that_blocks_no_page_is_no_refusal(): void {
+		$this->db->oldest   = (string) ( self::NOW - 86400 );
+		$this->db->log_rows = array();
+		foreach ( array( 'Cookie based prevent bruteforce', 'Completely block XMLRPC', 'Proxy comment posting', 'Ban POST requests with blank user-agent and referer' ) as $rule ) {
+			$this->db->log_rows[] = $this->aios_row( $this->on_list( 'anthropic' ), $rule );
+			$this->db->log_rows[] = $this->aios_row( '192.168.1.4', $rule );
+		}
+		$this->assertSame( array( 'rows' => array(), 'proxy' => 0, 'oldest' => self::NOW - 86400 ), $this->aios()->read( $this->since() ) );
+		$this->db->log_rows[] = $this->aios_row( $this->on_list( 'anthropic' ), 'Blocked IPs' );
+		$this->assertSame( array( 'Blocked IPs' ), array_column( $this->aios()->read( $this->since() )['rows'], 'rule' ) );
+	}
+
+	public function test_a_log_full_of_login_rows_is_still_read(): void {
+		$this->db->oldest   = (string) ( self::NOW - 86400 );
+		$this->db->log_rows = array_fill( 0, 5000, $this->aios_row( $this->on_list( 'anthropic' ), 'Cookie based prevent bruteforce', self::NOW - 60 ) );
+		$this->assertSame( array( 'rows' => array(), 'proxy' => 0, 'oldest' => self::NOW - 60 ), $this->aios()->read( $this->since() ) );
+	}
+
 	public function test_an_address_on_no_list_is_dropped(): void {
 		$this->db->oldest   = (string) ( self::NOW - 86400 );
 		$this->db->log_rows = array( $this->aios_row( self::PLAIN, 'Block fake Googlebots' ), $this->aios_row( '', 'x' ), $this->aios_row( 'not an address', 'x' ) );

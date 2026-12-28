@@ -70,7 +70,7 @@ $problems = array(
 				<?php foreach ( $failed as $part ) : ?>
 					<p><strong><?php echo esc_html( Texts::failed( $part ) ); ?></strong></p>
 				<?php endforeach; ?>
-				<p><?php esc_html_e( 'Load this page again. If the message stays, ask your host to look at the error log of PHP.', 'genready' ); ?></p>
+				<p><?php esc_html_e( 'Load this page again. If the message stays, ask your host to look for PHP errors at this time.', 'genready' ); ?></p>
 			</div>
 		<?php endif; ?>
 		<?php

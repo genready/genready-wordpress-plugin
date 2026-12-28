@@ -2,7 +2,10 @@
 namespace GenReady\Tests\Unit\Bots;
 
 use Brain\Monkey;
+use GenReady\Bots\Catalog;
 use GenReady\Bots\FixSteps;
+use GenReady\Bots\Logs\AllInOneSecurity;
+use GenReady\Bots\ServerRules;
 use GenReady\Tests\Fixtures\BotsScreen;
 use PHPUnit\Framework\TestCase;
 
@@ -12,7 +15,7 @@ class FixStepsTest extends TestCase {
 	use BotsScreen;
 
 	const AIOS       = 'all-in-one-wp-security-and-firewall';
-	const AIOS_RULES = array( 'Block fake Googlebots', 'Blocked user agents', 'Blocked IPs', 'Block user-agents', 'Block request strings', 'Block query strings', 'Block referrer strings', 'Block request methods', 'Bad query strings', 'Advanced character filter', 'Proxy comment posting', 'Cookie based prevent bruteforce', '' );
+	const AIOS_RULES = array( 'Block fake Googlebots', 'Blocked user agents', 'Blocked IPs', 'Block user-agents', 'Block request strings', 'Block query strings', 'Block referrer strings', 'Block request methods', 'Bad query strings', 'Advanced character filter', 'A new rule', '' );
 	const REASONS    = array( 'UA/Referrer/IP Range not allowed', 'blocked access via country blocking', 'Exceeded the maximum number of requests per minute for crawlers.', 'Exceeded the maximum number of page not found errors per minute for a crawler.', 'Exceeded the maximum global requests per minute for crawlers or humans.', 'Manual block by administrator', '' );
 
 	protected function setUp(): void {
@@ -48,12 +51,15 @@ class FixStepsTest extends TestCase {
 			$lists[] = FixSteps::rule_steps( $this->screen_rule( array( 'by' => $by ) ) );
 		}
 		$lists[] = FixSteps::rule_steps( $this->screen_rule( array( 'text' => 'SetEnvIfNoCase User-Agent "gptbot" bad' ) ) );
+		foreach ( AllInOneSecurity::NO_PAGE_RULES as $rule ) {
+			$lists[] = FixSteps::steps( self::AIOS, $rule, false );
+		}
 		return $lists;
 	}
 
 	public function test_no_step_ends_the_protection(): void {
 		foreach ( $this->all_steps() as $steps ) {
-			$this->assertGreaterThan( 2, count( $steps ) );
+			$this->assertGreaterThan( 1, count( $steps ) );
 			foreach ( $steps as $step ) {
 				$this->assertDoesNotMatchRegularExpression( '/deactivat|uninstall|\bdelet/i', $step );
 				$this->assertDoesNotMatchRegularExpression( '/(turn off|disable|remove) (the |your )?(wordfence|aios|kadence|plugin|firewall|security plugin|alpha)/i', $step );
@@ -87,12 +93,33 @@ class FixStepsTest extends TestCase {
 		$this->assertStringContainsString( 'nG firewall rules', self::text( self::AIOS, 'Block request strings' ) );
 		$this->assertStringContainsString( 'turn off only "Block referrers"', self::text( self::AIOS, 'Block referrer strings' ) );
 		$this->assertStringContainsString( 'Deny bad query strings', self::text( self::AIOS, 'Bad query strings' ) );
-		$this->assertStringContainsString( '"Cookie based prevent bruteforce"', self::text( self::AIOS, 'Cookie based prevent bruteforce' ) );
 		$this->assertStringContainsString( 'Audit logs', self::text( self::AIOS ) );
+		$this->assertStringContainsString( '"Unlock"', self::text( self::AIOS ) );
+		$this->assertStringContainsString( '"Unblock"', self::text( self::AIOS ) );
+		$this->assertStringContainsString( 'a switch of its own', self::text( self::AIOS, 'Block request methods' ) );
+		$this->assertStringNotContainsString( 'turn off only "Block request methods"', self::text( self::AIOS, 'Block request methods' ) );
+	}
+
+	// Such rows do not count (see AllInOneSecurity). A step that ends the protection must never come from them.
+	public function test_a_rule_that_blocks_no_page_stays_on(): void {
+		$what = array( 'login page', 'xmlrpc.php', 'comments', 'forms' );
+		foreach ( AllInOneSecurity::NO_PAGE_RULES as $i => $rule ) {
+			$text = self::text( self::AIOS, $rule );
+			$this->assertStringContainsString( $what[ $i ], $text );
+			$this->assertStringContainsString( 'leave it on', $text );
+			$this->assertStringNotContainsString( 'urn off', $text );
+		}
+	}
+
+	public function test_an_unknown_rule_is_looked_at_before_it_goes_off(): void {
+		foreach ( array( 'A new rule', '' ) as $rule ) {
+			$text = self::text( self::AIOS, $rule );
+			$this->assertLessThan( stripos( $text, 'turn off only' ), strpos( $text, 'login page' ), $rule );
+		}
 	}
 
 	public function test_a_reason_of_wordfence_leads_to_its_setting(): void {
-		$this->assertStringContainsString( 'country', self::text( 'wordfence', 'blocked access via country blocking' ) );
+		$this->assertStringContainsString( 'Allow the United States first.', self::text( 'wordfence', 'blocked access via country blocking' ) );
 		$this->assertStringContainsString( 'Advanced Block', self::text( 'wordfence', 'UA/Referrer/IP Range not allowed' ) );
 		$this->assertStringContainsString( "If a crawler's page views exceed", self::text( 'wordfence', self::REASONS[2] ) );
 		$this->assertStringContainsString( "If a crawler's pages not found (404s) exceed", self::text( 'wordfence', self::REASONS[3] ) );
@@ -112,23 +139,135 @@ class FixStepsTest extends TestCase {
 		$this->assertStringContainsString( 'line 41', implode( "\n", $steps ) );
 	}
 
-	// Without its condition a RewriteRule with [F] refuses everybody.
-	public function test_a_condition_is_never_removed_alone(): void {
-		$text = implode( "\n", FixSteps::rule_steps( $this->screen_rule() ) );
-		$this->assertStringContainsString( 'do not remove this line alone', $text );
-		$text = implode( "\n", FixSteps::rule_steps( $this->screen_rule( array( 'text' => 'BrowserMatchNoCase gptbot bad' ) ) ) );
-		$this->assertStringNotContainsString( 'alone', $text );
+	/** The lines that the steps add. */
+	private function added( array $rule ): array {
+		foreach ( FixSteps::rule_steps( $rule ) as $step ) {
+			if ( false !== strpos( $step, "\n" ) ) {
+				return array_slice( explode( "\n", $step ), 1 );
+			}
+		}
+		return array();
 	}
 
-	public function test_a_line_that_refuses_everyone_else_gets_the_name_of_the_bot(): void {
-		$text = implode( "\n", FixSteps::rule_steps( $this->screen_rule( array( 'text' => 'RewriteCond %{HTTP_USER_AGENT} !googlebot [NC]' ) ) ) );
-		$this->assertStringContainsString( 'Add the name of the bot', $text );
+	private function find( string $file ): array {
+		return ( new ServerRules( '/unused/' ) )->find( $file );
+	}
+
+	/** Do what the steps of a RewriteCond say, for one bot. */
+	private function follow( string $file, array $rule, string $bot, bool $stray = true ): string {
+		$lines = explode( "\n", $file );
+		$at    = $rule['line'] - 1;
+		while ( 0 !== strpos( trim( $lines[ $at ] ), 'RewriteRule' ) ) {
+			++$at;
+		}
+		if ( $stray ) {
+			$lines[ $at - 1 ] = str_replace( array( ',OR]', ' [OR]' ), array( ']', '' ), $lines[ $at - 1 ] );
+		}
+		$new = preg_grep( '/!' . preg_quote( $bot, '/' ) . ' /', $this->added( $rule ) );
+		$this->assertCount( 1, $new, $bot );
+		array_splice( $lines, $at, 0, $new );
+		return implode( "\n", $lines );
+	}
+
+	/** @return array<string,array{string,string}> file, bot */
+	public function rewrite_files(): array {
+		$rule = "RewriteRule ^ - [F,L]\n";
+		return array(
+			'one bot in each line, joined with OR' => array( "RewriteEngine On\nRewriteCond %{HTTP_USER_AGENT} sqlmap [NC,OR]\nRewriteCond %{HTTP_USER_AGENT} ChatGPT-User [NC,OR]\nRewriteCond %{HTTP_USER_AGENT} PerplexityBot [NC]\n$rule", 'ChatGPT-User' ),
+			'the last line of the chain'           => array( "RewriteEngine On\nRewriteCond %{HTTP_USER_AGENT} sqlmap [NC,OR]\nRewriteCond %{HTTP_USER_AGENT} PerplexityBot [NC]\n$rule", 'PerplexityBot' ),
+			'a broad word'                         => array( "RewriteEngine On\nRewriteCond %{HTTP_USER_AGENT} (bot|crawl|spider) [NC]\n$rule", 'Googlebot' ),
+			'a stray OR in the last line'          => array( "RewriteEngine On\nRewriteCond %{HTTP_USER_AGENT} ChatGPT-User [NC,OR]\nRewriteCond %{HTTP_USER_AGENT} PerplexityBot [NC,OR]\n$rule", 'ChatGPT-User' ),
+			'a stray OR alone'                     => array( "RewriteEngine On\nRewriteCond %{HTTP_USER_AGENT} ChatGPT-User [OR]\n$rule", 'ChatGPT-User' ),
+			'everybody except'                     => array( "RewriteEngine On\nRewriteCond %{HTTP_USER_AGENT} !(googlebot|mozilla/5.0.\\(windows) [NC]\n$rule", 'PerplexityBot' ),
+			'another condition beside it'          => array( "RewriteEngine On\nRewriteCond %{REQUEST_URI} !^/robots.txt\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\n$rule", 'bingbot' ),
+		);
+	}
+
+	/** @dataProvider rewrite_files */
+	public function test_the_added_line_lets_only_this_bot_in( string $file, string $bot ): void {
+		$before = $this->find( $file );
+		foreach ( $before as $i => $rule ) {
+			if ( ! in_array( $bot, $rule['bots'], true ) ) {
+				continue;
+			}
+			$rule  = $this->screen_rule( $rule );
+			$new   = $this->follow( $file, $rule, $bot );
+			$after = array_merge( array(), ...array_column( $this->find( $new ), 'bots' ) );
+			$this->assertNotContains( $bot, $after );
+			$others = array_diff( array_merge( ...array_column( $before, 'bots' ) ), array( $bot ) );
+			$this->assertSame( array_values( array_unique( $others ) ), array_values( array_unique( $after ) ), 'The other bots stay blocked.' );
+			foreach ( explode( "\n", $file ) as $line ) {
+				$this->assertStringContainsString( trim( (string) preg_replace( '/,?\s*\[?,?OR\]/', '', $line ) ), $new, 'No line goes away.' );
+			}
+			return;
+		}
+		$this->fail( 'The file does not refuse ' . $bot );
+	}
+
+	// Joined with OR, the new line is true for all others, so nothing gets better.
+	public function test_a_stray_or_has_a_step_because_the_line_does_nothing_with_it(): void {
+		list( $file, $bot ) = $this->rewrite_files()['a stray OR in the last line'];
+		$rule               = $this->screen_rule( $this->find( $file )[0] );
+		$after              = $this->find( $this->follow( $file, $rule, $bot, false ) );
+		$this->assertContains( $bot, $after[0]['bots'] );
+		$text = implode( "\n", FixSteps::rule_steps( $rule ) );
+		$this->assertStringContainsString( '[NC,OR]', $text );
+		$this->assertLessThan( strpos( $text, 'RewriteCond %{HTTP_USER_AGENT} !' ), strpos( $text, '[NC,OR]' ) );
+	}
+
+	public function test_every_bot_is_let_in_by_its_own_line(): void {
+		$file = "RewriteEngine On\nRewriteCond %{HTTP_USER_AGENT} .\nRewriteRule ^ - [F]\n";
+		$rule = $this->screen_rule( $this->find( $file )[0] );
+		$this->assertSame( array_keys( Catalog::BOTS ), $rule['bots'] );
+		foreach ( $rule['bots'] as $bot ) {
+			$this->assertNotContains( $bot, $this->find( $this->follow( $file, $rule, $bot ) )[0]['bots'] );
+		}
+	}
+
+	/** @return array<string,array{string,string[]}> file, lines that the steps add for ChatGPT-User */
+	public function variable_files(): array {
+		$deny = "Order Allow,Deny\nAllow from all\nDeny from env=bad_bot\n";
+		$new  = array( 'SetEnvIfNoCase User-Agent "ChatGPT-User" !bad_bot' );
+		return array(
+			'SetEnvIfNoCase'      => array( "SetEnvIfNoCase User-Agent \"(sqlmap|chatgpt)\" bad_bot\nSetEnvIfNoCase User-Agent \"nikto\" bad_bot\n$deny", $new ),
+			'the same bot twice'  => array( "SetEnvIfNoCase User-Agent \"chatgpt\" bad_bot\nSetEnvIfNoCase User-Agent \"gpt\" bad_bot\n$deny", $new ),
+			'BrowserMatch, value' => array( "BrowserMatchNoCase \"chat gpt|ChatGPT\" bad_bot=1 other !third\n$deny", array( 'SetEnvIfNoCase User-Agent "ChatGPT-User" !bad_bot !other' ) ),
+			'no quotes'           => array( "BrowserMatch ChatGPT\\-User bad_bot\n$deny", $new ),
+		);
+	}
+
+	/** @dataProvider variable_files */
+	public function test_a_variable_is_taken_away_from_this_bot_only( string $file, array $want ): void {
+		$rule = $this->screen_rule( $this->find( $file )[0] );
+		$this->assertContains( 'ChatGPT-User', $rule['bots'] );
+		$new = array_values( preg_grep( '/ChatGPT-User/', $this->added( $rule ) ) );
+		$this->assertSame( $want, $new );
+		$lines = explode( "\n", $file );
+		$last  = max( array_keys( preg_grep( '/^(SetEnvIf|BrowserMatch)/', $lines ) ) );
+		array_splice( $lines, $last + 1, 0, $new );
+		$this->assertNotContains( 'ChatGPT-User', array_merge( array(), ...array_column( $this->find( implode( "\n", $lines ) ), 'bots' ) ) );
+	}
+
+	// find() cuts a long line, so the name at its end is not there.
+	public function test_a_cut_line_asks_for_the_name_of_the_variable(): void {
+		$text = 'SetEnvIfNoCase User-Agent "' . str_repeat( 'sqlmap|', 60 ) . 'chatgpt" bad_bot';
+		$rule = $this->screen_rule( $this->find( "$text\nDeny from env=bad_bot\n" )[0] );
+		$this->assertStringEndsWith( '...', $rule['text'] );
+		$this->assertSame( array( 'SetEnvIfNoCase User-Agent "ChatGPT-User" !NAME' ), $this->added( $rule ) );
+		$this->assertStringContainsString( 'in place of NAME', implode( "\n", FixSteps::rule_steps( $rule ) ) );
+	}
+
+	public function test_no_step_says_to_remove_a_line(): void {
+		foreach ( array( 'RewriteCond %{HTTP_USER_AGENT} bot', 'SetEnvIf User-Agent bot bad' ) as $rule ) {
+			$this->assertDoesNotMatchRegularExpression( '/remove|take out only/i', implode( "\n", FixSteps::rule_steps( $this->screen_rule( array( 'text' => $rule ) ) ) ) );
+		}
 	}
 
 	public function test_a_line_of_a_plugin_is_changed_in_the_plugin(): void {
 		$text = implode( "\n", FixSteps::rule_steps( $this->screen_rule( array( 'by' => 'Kadence Security' ) ) ) );
 		$this->assertStringContainsString( 'Default Ban List', $text );
 		$text = implode( "\n", FixSteps::rule_steps( $this->screen_rule( array( 'by' => 'Some Plugin' ) ) ) );
-		$this->assertStringContainsString( 'Some Plugin wrote this part of the file', $text );
+		$this->assertStringContainsString( 'Some Plugin', explode( "\n", $text )[0] );
+		$this->assertLessThan( strpos( $text, 'Make a copy' ), strpos( $text, 'writes the file again' ) );
 	}
 }

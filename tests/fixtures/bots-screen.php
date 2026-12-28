@@ -7,6 +7,8 @@ use Brain\Monkey\Functions;
 trait BotsScreen {
 	/** 2026-12-27 12:00:00 UTC. */
 	private $now = 1798372800;
+	/** @var string The site's time zone. */
+	private $site_zone = 'Europe/Sofia';
 
 	private function stub_texts(): void {
 		$escape = function ( $s ) { return htmlspecialchars( (string) $s, ENT_QUOTES ); };
@@ -23,9 +25,9 @@ trait BotsScreen {
 		Functions\when( 'human_time_diff' )->alias( function ( $from, $to ) { return round( ( $to - $from ) / 86400 ) . ' days'; } );
 		Functions\when( 'get_option' )->alias( function ( $name, $fallback = false ) { return 'date_format' === $name ? 'j F' : $fallback; } );
 		Functions\when( 'wp_date' )->alias(
-			function ( $format, $time ) {
+			function ( $format, $time, $zone = null ) {
 				$date = new \DateTime( '@' . $time );
-				$date->setTimezone( new \DateTimeZone( 'Europe/Sofia' ) ); // The site's time zone.
+				$date->setTimezone( $zone ?? new \DateTimeZone( $this->site_zone ) );
 				return $date->format( $format );
 			}
 		);

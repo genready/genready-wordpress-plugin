@@ -36,6 +36,8 @@ class CopyTest extends TestCase {
 	public function test_no_ui_string_says_unlock_or_has_an_em_dash(): void {
 		foreach ( $this->ui_strings() as $item ) {
 			list( $file, $text ) = $item;
+			// The name of a button of All In One Security.
+			$text = 'FixSteps.php' === $file ? str_replace( '"Unlock"', '', $text ) : $text;
 			$this->assertDoesNotMatchRegularExpression( '/\bunlock/i', $text, $file . ': ' . $text );
 			$this->assertStringNotContainsString( "\u{2014}", $text, $file . ': ' . $text );
 		}

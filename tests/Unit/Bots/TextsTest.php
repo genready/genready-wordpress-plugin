@@ -54,9 +54,50 @@ class TextsTest extends TestCase {
 		$this->assertStringContainsString( 'This number comes from the log of Wordfence Security', $all );
 		$this->assertStringContainsString( 'login page', $all );
 		$this->assertStringContainsString( 'The log starts on 25 December.', $all );
-		$part = Texts::from_log( $this->screen_line( array( 'by' => $by, 'from_log' => 30 ) ), array() );
+		$part = Texts::from_log( $this->screen_line( array( 'by' => $by, 'from_log' => 30 ) ), array( $this->screen_tool() ) );
 		$this->assertStringContainsString( '30 of these come from the log of Wordfence Security', $part );
 		$this->assertStringNotContainsString( 'starts on', $part );
+		$this->assertStringContainsString( 'The log covers the last 7 days.', $part );
+	}
+
+	public function test_only_a_plugin_whose_log_was_read_is_named_as_the_source(): void {
+		$by   = array( $this->screen_cause( 'wordfence', 'Wordfence Security' ), $this->screen_cause( 'all-in-one-wp-security-and-firewall', 'AIOS' ) );
+		$text = Texts::from_log( $this->screen_line( array( 'by' => $by, 'from_log' => 5 ) ), array( $this->screen_tool() ) );
+		$this->assertStringContainsString( 'the log of Wordfence Security.', $text );
+		$this->assertStringNotContainsString( 'AIOS', $text );
+	}
+
+	// Only the name of its rule comes from the log then: WordPress counts the refusals itself.
+	public function test_the_log_of_a_plugin_that_does_not_run_early_hides_no_refusal(): void {
+		$late  = $this->screen_data( array( 'failed' => array( 'aios_log' ) ) );
+		$early = $this->screen_data( array( 'failed' => array( 'aios_log' ), 'early' => array( $this->screen_tool( array( 'slug' => 'all-in-one-wp-security-and-firewall', 'log_read' => true ) ) ) ) );
+		$blind = $this->screen_data( array( 'failed' => array( 'early', 'aios_log' ) ) );
+		$this->assertSame( array(), Texts::gaps( $late ) );
+		$this->assertStringContainsString( 'the name of its rule is missing', implode( ' ', Texts::limits( $late ) ) );
+		$this->assertSame( array( Texts::failed( 'aios_log' ) ), Texts::gaps( $early ) );
+		$this->assertCount( 2, Texts::gaps( $blind ), 'We do not know if it runs early.' );
+		foreach ( array( $early, $blind ) as $data ) {
+			$this->assertStringNotContainsString( 'name of its rule', implode( ' ', Texts::limits( $data ) ) );
+		}
+	}
+
+	public function test_a_log_without_a_refusal_of_an_ai_bot_says_so(): void {
+		$tool = array( 'early' => array( $this->screen_tool() ) );
+		$none = 'We found no refusal of an AI bot in it.';
+		$this->assertStringContainsString( $none, Texts::logs( $this->screen_data( $tool ) )[0] );
+		$cause = array( $this->screen_cause( 'wordfence', 'Wordfence Security' ) );
+		$other = array(
+			array( 'early' => array( $this->screen_tool( array( 'log_empty' => true ) ) ) ),
+			array( 'refused' => array( $this->screen_line( array( 'by' => $cause ) ) ) ),
+			array( 'training' => array( $this->screen_line( array( 'by' => $cause ) ) ) ),
+			array( 'on_purpose' => array( $this->screen_line( array( 'by' => $cause ) ) ) ),
+			array( 'proxy' => array( array( 'slug' => 'wordfence', 'name' => 'Wordfence', 'count' => 2 ) ) ),
+			array( 'failed' => array( 'lines' ) ),
+			array( 'failed' => array( 'wordfence_log' ) ),
+		);
+		foreach ( $other as $changes ) {
+			$this->assertStringNotContainsString( $none, Texts::logs( $this->screen_data( array_merge( $tool, $changes ) ) )[0], (string) json_encode( $changes ) );
+		}
 	}
 
 	public function test_each_part_that_failed_has_words(): void {
@@ -97,7 +138,7 @@ class TextsTest extends TestCase {
 	}
 
 	public function test_what_hides_a_refusal_is_a_gap(): void {
-		foreach ( array( 'early', 'wordfence_log', 'aios_log' ) as $part ) {
+		foreach ( array( 'early', 'wordfence_log' ) as $part ) {
 			$this->assertSame( array( Texts::failed( $part ) ), Texts::gaps( $this->screen_data( array( 'failed' => array( $part ) ) ) ) );
 		}
 		$this->assertCount( 1, Texts::gaps( $this->screen_data( array( 'mode' => 'late' ) ) ) );
@@ -110,6 +151,7 @@ class TextsTest extends TestCase {
 		$gap   = Texts::gaps( $this->screen_data( array( 'proxy' => $proxy ) ) );
 		$this->assertStringContainsString( 'AIOS refused 1,040 visits', $gap[0] );
 		$this->assertStringContainsString( 'IP address detection settings', $gap[0] );
+		$this->assertStringContainsString( 'ask your host which one is right', $gap[0] );
 		$proxy[0]['slug'] = 'wordfence';
 		$this->assertStringContainsString( 'How does Wordfence get IPs', Texts::gaps( $this->screen_data( array( 'proxy' => $proxy ) ) )[0] );
 	}
@@ -134,6 +176,8 @@ class TextsTest extends TestCase {
 	public function test_the_period_is_true(): void {
 		$this->assertSame( 'Last 7 days', Texts::period( $this->screen_data( array( 'visits' => 3 ) ) ) );
 		$this->assertSame( 'Since 26 December', Texts::period( $this->screen_data( array( 'visits' => 3, 'counted_since' => $this->now - 86400 ) ) ) );
+		$this->site_zone = 'America/New_York';
+		$this->assertSame( 'Since 26 December', Texts::period( $this->screen_data( array( 'visits' => 3, 'counted_since' => strtotime( '2026-12-26 00:00:00 UTC' ) ) ) ), 'The days of the counts are days in UTC.' );
 		$this->assertSame( '', Texts::period( $this->screen_data() ), 'Nothing was counted, so there is no period.' );
 		$this->assertSame( '', Texts::period( $this->screen_data( array( 'on' => false, 'visits' => 3 ) ) ) );
 	}

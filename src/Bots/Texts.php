@@ -109,15 +109,13 @@ final class Texts {
 		}
 		$names = array();
 		$since = 0;
-		foreach ( $line['by'] as $cause ) {
-			if ( in_array( $cause['slug'], array( Report::WORDFENCE, Report::AIOS ), true ) ) {
-				$names[ $cause['slug'] ] = $cause['name'];
+		foreach ( $early as $tool ) {
+			if ( $tool['log_read'] && in_array( $tool['slug'], array_column( $line['by'], 'slug' ), true ) ) {
+				$names[] = $tool['name'];
+				$since   = max( $since, $tool['log_since'] );
 			}
 		}
-		foreach ( $early as $tool ) {
-			$since = isset( $names[ $tool['slug'] ] ) ? max( $since, $tool['log_since'] ) : $since;
-		}
-		$name = wp_sprintf( '%l', array_values( $names ) );
+		$name = wp_sprintf( '%l', $names );
 		if ( $line['from_log'] >= $line['refused'] ) {
 			/* translators: %s: name of a plugin. */
 			$text = sprintf( __( 'This number comes from the log of %s. It can include requests for other addresses, for example the login page.', 'genready' ), $name );
@@ -125,7 +123,10 @@ final class Texts {
 			/* translators: 1: a number, 2: name of a plugin. */
 			$text = sprintf( _n( '%1$s of these comes from the log of %2$s. The log can include requests for other addresses, for example the login page.', '%1$s of these come from the log of %2$s. The log can include requests for other addresses, for example the login page.', $line['from_log'], 'genready' ), number_format_i18n( $line['from_log'] ), $name );
 		}
-		return $since > 0 ? $text . ' ' . self::log_start( $since ) : $text;
+		// The counts can be younger than the log, so the period of this number needs its own words.
+		/* translators: %d: number of days. */
+		$covers = sprintf( _n( 'The log covers the last %d day.', 'The log covers the last %d days.', Report::DAYS, 'genready' ), Report::DAYS );
+		return $text . ' ' . ( $since > 0 ? self::log_start( $since ) : $covers );
 	}
 
 	/**
@@ -163,7 +164,8 @@ final class Texts {
 	 * @return string[]
 	 */
 	public static function gaps( array $data ): array {
-		$gaps = array_map( array( self::class, 'failed' ), array_values( array_intersect( self::HIDING_PARTS, $data['failed'] ) ) );
+		$parts = array_diff( array_intersect( self::HIDING_PARTS, $data['failed'] ), self::misses_only_names( $data ) ? array( 'aios_log' ) : array() );
+		$gaps  = array_map( array( self::class, 'failed' ), array_values( $parts ) );
 		foreach ( $data['early'] as $tool ) {
 			if ( ! $tool['log_read'] && ! in_array( $tool['slug'], self::SEEN_EARLY, true ) ) {
 				$gaps[] = self::unread_tool( $tool );
@@ -173,12 +175,22 @@ final class Texts {
 			$gaps[] = self::proxy( $proxy );
 		}
 		if ( $data['on'] && 'late' === $data['mode'] ) {
-			$gaps[] = __( 'WordPress could not add our small file to wp-content/mu-plugins, so the check starts together with your other plugins. A plugin that starts earlier can refuse a bot without a count.', 'genready' );
+			$gaps[] = __( 'Our small file is not in wp-content/mu-plugins, so the check starts together with your other plugins. A plugin that starts earlier can refuse a bot without a count.', 'genready' );
 		}
 		if ( $data['on'] && $data['low_memory'] ) {
 			$gaps[] = __( 'Your site gives WordPress little memory. When it runs short, the check skips the visit, so counts can be missing.', 'genready' );
 		}
 		return $gaps;
+	}
+
+	/**
+	 * Whether the log of All-In-One Security failed, but hides no refusal: when the plugin does not run before
+	 * WordPress, the recorder counts its refusals, and the log only gives the names of the rules.
+	 *
+	 * @param array $data Report::data().
+	 */
+	private static function misses_only_names( array $data ): bool {
+		return in_array( 'aios_log', $data['failed'], true ) && ! in_array( 'early', $data['failed'], true ) && ! in_array( Report::AIOS, array_column( $data['early'], 'slug' ), true );
 	}
 
 	/**
@@ -188,7 +200,10 @@ final class Texts {
 	 * @return string[]
 	 */
 	public static function limits( array $data ): array {
-		$limits = self::logs( $data['early'] );
+		$limits = self::logs( $data );
+		if ( self::misses_only_names( $data ) ) {
+			$limits[] = __( 'We could not check the log of All-In-One Security. We still count its refusals, but the name of its rule is missing.', 'genready' );
+		}
 		if ( $data['caches'] ) {
 			/* translators: %s: name of a page cache plugin, or a list of names. */
 			$limits[] = sprintf( _n( '%s answers many visits from its cache. We count only visits that reach WordPress.', '%s answer many visits from their caches. We count only visits that reach WordPress.', count( $data['caches'] ), 'genready' ), wp_sprintf( '%l', $data['caches'] ) );
@@ -206,12 +221,12 @@ final class Texts {
 	/**
 	 * The early firewalls whose log fills the gap.
 	 *
-	 * @param array[] $early The early firewalls of Report::data().
+	 * @param array $data Report::data().
 	 * @return string[]
 	 */
-	public static function logs( array $early ): array {
+	public static function logs( array $data ): array {
 		$notes = array();
-		foreach ( $early as $tool ) {
+		foreach ( $data['early'] as $tool ) {
 			if ( ! $tool['log_read'] ) {
 				continue; // See gaps().
 			}
@@ -222,9 +237,31 @@ final class Texts {
 			} elseif ( $tool['log_since'] > 0 ) {
 				$text .= ' ' . self::log_start( $tool['log_since'] );
 			}
+			if ( ! $tool['log_empty'] && self::found_nothing( $data, $tool['slug'] ) ) {
+				$text .= ' ' . __( 'We found no refusal of an AI bot in it.', 'genready' );
+			}
 			$notes[] = $text;
 		}
 		return $notes;
+	}
+
+	/**
+	 * Whether a log that we read has no refusal of an AI bot, as far as we can tell.
+	 *
+	 * @param array  $data Report::data().
+	 * @param string $slug Plugin folder.
+	 */
+	private static function found_nothing( array $data, string $slug ): bool {
+		// A refusal with the address of a proxy can be one of a bot.
+		if ( array_intersect( array( 'lines', 'wordfence_log', 'aios_log' ), $data['failed'] ) || in_array( $slug, array_column( $data['proxy'], 'slug' ), true ) ) {
+			return false;
+		}
+		foreach ( array_merge( $data['refused'], $data['training'], $data['on_purpose'] ) as $line ) {
+			if ( in_array( $slug, array_column( $line['by'], 'slug' ), true ) ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -269,8 +306,9 @@ final class Texts {
 			/* translators: %d: number of days. */
 			return sprintf( _n( 'Last %d day', 'Last %d days', Report::DAYS, 'genready' ), Report::DAYS );
 		}
+		// The counts have days in UTC. In America, midnight in UTC is still the day before.
 		/* translators: %s: a date. */
-		return sprintf( __( 'Since %s', 'genready' ), self::day( $data['counted_since'] ) );
+		return sprintf( __( 'Since %s', 'genready' ), self::day( $data['counted_since'], new \DateTimeZone( 'UTC' ) ) );
 	}
 
 	/**
@@ -304,9 +342,11 @@ final class Texts {
 		/* translators: 1: name of a plugin, 2: a number. */
 		$text = sprintf( _n( '%1$s refused %2$s visit, but it saw the address of a server in front of your site and not of the visitor. We cannot tell if it was an AI bot.', '%1$s refused %2$s visits, but it saw the address of a server in front of your site and not of the visitors. We cannot tell if they were AI bots.', $proxy['count'], 'genready' ), $proxy['name'], number_format_i18n( $proxy['count'] ) );
 		if ( Report::AIOS === $proxy['slug'] ) {
-			return $text . ' ' . __( 'You can change this in AIOS, Settings, Advanced settings, "IP address detection settings".', 'genready' );
+			$text .= ' ' . __( 'You can change this in AIOS, Settings, Advanced settings, "IP address detection settings".', 'genready' );
+		} else {
+			$text .= ' ' . __( 'You can change this in Wordfence, All Options, "How does Wordfence get IPs".', 'genready' );
 		}
-		return $text . ' ' . __( 'You can change this in Wordfence, All Options, "How does Wordfence get IPs".', 'genready' );
+		return $text . ' ' . __( 'With a wrong choice, a visitor can pretend to have another address, so ask your host which one is right.', 'genready' );
 	}
 
 	/**
@@ -320,11 +360,12 @@ final class Texts {
 	}
 
 	/**
-	 * A day in the time zone and the format of the site.
+	 * A day in the format of the site.
 	 *
-	 * @param int $time Unix time.
+	 * @param int                $time Unix time.
+	 * @param \DateTimeZone|null $zone Null: the time zone of the site.
 	 */
-	private static function day( int $time ): string {
-		return (string) wp_date( (string) get_option( 'date_format', 'F j, Y' ), $time );
+	private static function day( int $time, ?\DateTimeZone $zone = null ): string {
+		return (string) wp_date( (string) get_option( 'date_format', 'F j, Y' ), $time, $zone );
 	}
 }

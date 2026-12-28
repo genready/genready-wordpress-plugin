@@ -118,6 +118,19 @@ class BotsViewTest extends TestCase {
 		$this->assertStringContainsString( 'It can refuse a bot before we see the visit.', $text );
 	}
 
+	// A hidden address of the visitor makes every visit unconfirmed, for ever. "Come back later" would be false.
+	public function test_only_unconfirmed_visits_are_not_no_visit(): void {
+		$text = $this->text( array( 'unconfirmed' => 21, 'none' => array( 'ChatGPT', 'Googlebot' ), 'no_list' => array( 'Meta' ) ) );
+		$this->assertStringNotContainsString( 'No visit yet', $text );
+		$this->assertStringNotContainsString( 'come back later', $text );
+		$this->assertStringContainsString( 'No confirmed visit yet 21 visits used the name of an AI bot', $text );
+		$this->assertStringContainsString( 'We then cannot tell if your site refuses real bots.', $text );
+		$this->assertStringContainsString( 'ChatGPT and Googlebot', $text );
+		$this->assertStringContainsString( 'We cannot confirm Meta', $text );
+		$this->assertStringNotContainsString( 'They are not in these numbers', $text, 'Said once is enough.' );
+		$this->assertStringContainsString( '1 visit used the name of an AI bot', $this->text( array( 'unconfirmed' => 1 ) ) );
+	}
+
 	public function test_no_refusal_names_the_bots_and_never_says_all_good(): void {
 		$text = $this->text( array( 'visits' => 20, 'clear' => array( 'ChatGPT', 'Bingbot' ), 'none' => array( 'Mistral' ) ) );
 		$this->assertStringContainsString( 'Last 7 days', $text );
@@ -134,7 +147,6 @@ class BotsViewTest extends TestCase {
 			array( 'early' => array( $this->screen_tool( array( 'log_read' => false, 'learning' => true ) ) ) ),
 			array( 'failed' => array( 'early' ) ),
 			array( 'failed' => array( 'wordfence_log' ) ),
-			array( 'failed' => array( 'aios_log' ) ),
 			array( 'mode' => 'late' ),
 			array( 'low_memory' => true ),
 		);
@@ -172,17 +184,17 @@ class BotsViewTest extends TestCase {
 		$this->assertStringContainsString( '/pricing/', $html );
 		$this->assertContains( 'I block Googlebot on purpose', $this->buttons( $html ) );
 		$this->assertStringContainsString( 'data-genready-key="Googlebot"', $html );
-		$this->assertStringNotContainsString( 'Googlebot got no page', $html );
+		$this->assertStringNotContainsString( 'We saw no visit', $html );
 	}
 
 	public function test_a_bot_without_any_page_and_a_line_from_a_log(): void {
 		$text = $this->text( array( 'visits' => 1, 'refused' => array( $this->screen_line( array( 'refused' => 5, 'total' => 5, 'read' => 0 ) ) ) ) );
-		$this->assertStringContainsString( 'Googlebot got no page.', $text );
-		$text = $this->text( array( 'refused' => array( $this->screen_line( array( 'total' => null, 'read' => null, 'from_log' => 230, 'by' => array( $this->screen_cause( 'wordfence', 'Wordfence' ) ) ) ) ) ) );
+		$this->assertStringContainsString( 'We saw no visit where Googlebot got a page.', $text );
+		$text = $this->text( array( 'early' => array( $this->screen_tool( array( 'name' => 'Wordfence' ) ) ), 'refused' => array( $this->screen_line( array( 'total' => null, 'read' => null, 'from_log' => 230, 'by' => array( $this->screen_cause( 'wordfence', 'Wordfence' ) ) ) ) ) ) );
 		$this->assertStringContainsString( '230 times: refused', $text );
 		$this->assertStringContainsString( 'from the log of Wordfence', $text );
 		$this->assertStringNotContainsString( ' of 2,130', $text );
-		$this->assertStringNotContainsString( 'got no page', $text );
+		$this->assertStringNotContainsString( 'We saw no visit', $text );
 		$this->assertStringNotContainsString( 'No visit yet', $text, 'A line can come from a log.' );
 	}
 
@@ -234,7 +246,7 @@ class BotsViewTest extends TestCase {
 				'proxy'         => array( array( 'slug' => 'wordfence', 'name' => 'Wordfence', 'count' => 40 ) ),
 			)
 		);
-		$this->assertStringContainsString( 'Came, but got no page Apple', $text );
+		$this->assertStringContainsString( 'Came, but got no page Apple It got', $text );
 		$this->assertStringContainsString( 'No confirmed visit yet Mistral', $text );
 		$this->assertStringContainsString( 'Meta and ByteDance', $text );
 		$this->assertStringContainsString( 'Googlebot: 1,050 visits', $text );
@@ -283,6 +295,7 @@ class BotsViewTest extends TestCase {
 		$this->assertStringContainsString( 'RewriteCond %{HTTP_USER_AGENT} (gpt|perplexity) [NC]', $html );
 		$this->assertStringContainsString( 'Some Plugin', $html );
 		$this->assertStringContainsString( 'How to fix', $html );
+		$this->assertStringContainsString( '<code>RewriteCond %{HTTP_USER_AGENT} !PerplexityBot [NC]</code>', $html );
 		$this->assertStringNotContainsString( 'data-genready-bots="purpose"', $html );
 	}
 

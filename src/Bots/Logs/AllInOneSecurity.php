@@ -18,6 +18,13 @@ defined( 'ABSPATH' ) || exit;
  * are never read.
  */
 class AllInOneSecurity extends Log {
+	/**
+	 * Rules that never refuse a page: they guard the login page and wp-admin, xmlrpc.php, comments, and
+	 * forms that come without a user agent. No AI bot needs one of these, so a row of them is no refusal of the
+	 * site. The names are those of All In One Security 5.5.1 (classes/firewall/rule/rules).
+	 */
+	const NO_PAGE_RULES = array( 'Cookie based prevent bruteforce', 'Completely block XMLRPC', 'Proxy comment posting', 'Ban POST requests with blank user-agent and referer' );
+
 	/** Longest details text in characters that is read. A rule row has about 150. */
 	const DETAILS_CHARS = 1000;
 
@@ -62,7 +69,8 @@ class AllInOneSecurity extends Log {
 	}
 
 	/**
-	 * The visit of a row.
+	 * The visit of a row. A row of NO_PAGE_RULES has no address: then it counts for nobody, but its time
+	 * still says how far the log was read.
 	 *
 	 * @param array $row A row.
 	 */
@@ -71,11 +79,12 @@ class AllInOneSecurity extends Log {
 		if ( null === $time ) {
 			return null;
 		}
+		$rule = self::rule( $row['details'] ?? null );
 		return array(
 			'time' => $time,
-			'ip'   => IpRanges::canonical( $row['ip'] ?? null ),
+			'ip'   => in_array( $rule, self::NO_PAGE_RULES, true ) ? '' : IpRanges::canonical( $row['ip'] ?? null ),
 			'bot'  => '',
-			'key'  => self::rule( $row['details'] ?? null ),
+			'key'  => $rule,
 			'text' => '',
 		);
 	}

@@ -38,7 +38,7 @@
 			stored = null; // The browser blocks the storage, or the value is not ours.
 		}
 		if ( stored && typeof stored.text === 'string' ) {
-			ui.say( result, stored.text, stored.tone === 'warning' ? 'warning' : 'success' );
+			ui.say( result, stored.text, [ 'warning', 'error' ].indexOf( stored.tone ) === -1 ? 'success' : stored.tone );
 		}
 	}
 
@@ -46,7 +46,7 @@
 	 * Load the page again and show the message there.
 	 *
 	 * @param {string} text Plain text.
-	 * @param {string} tone success or warning.
+	 * @param {string} tone success, warning or error.
 	 * @return {Promise|undefined} Stays open while the page loads, so the buttons stay disabled.
 	 */
 	function reload( text, tone ) {
@@ -76,7 +76,12 @@
 			var notice = answer && typeof answer.notice === 'string' ? answer.notice : '';
 			return reload( notice || button.getAttribute( 'data-genready-done' ), notice ? 'warning' : 'success' );
 		} ).catch( function ( error ) {
+			// The site answered and did not turn the check on. A check that was on can be off now.
+			if ( action === 'on' && error && error.data && error.data.status ) {
+				return reload( ui.errorText( error ), 'error' );
+			}
 			ui.showError( result, error );
+			return undefined;
 		} );
 	}
 

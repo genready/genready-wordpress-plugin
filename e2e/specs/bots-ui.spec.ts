@@ -70,11 +70,28 @@ test('Turn on calls the route, loads the page again and says the result', async 
 });
 
 test('an error stays on the page and gives the buttons back', async ({ page }) => {
-	const seen = await open(page, OFF, { error: { message: 'No table.', data: { status: 400 } } });
-	await page.getByRole('button', { name: 'Turn on' }).click();
+	const seen = await open(page, ON, { error: { message: 'Not saved.', data: { status: 400 } } });
+	await page.getByRole('button', { name: 'Undo' }).click();
+	await expect(result(page)).toHaveText('Not saved.');
+	await expect(result(page)).toBeFocused();
+	await expect(result(page)).toHaveClass(/genready-result--error/);
+	await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
+	expect(seen.loads).toBe(1);
+});
+
+test('a refused Try again loads the page again, because the check is off then', async ({ page }) => {
+	const seen = await open(page, OFF.replace('Turn on', 'Try again'), { error: { message: 'No table.', data: { status: 400 } } });
+	await page.getByRole('button', { name: 'Try again' }).click();
 	await expect(result(page)).toHaveText('No table.');
 	await expect(result(page)).toBeFocused();
 	await expect(result(page)).toHaveClass(/genready-result--error/);
+	expect(seen.loads).toBe(2);
+});
+
+test('without an answer of the site the page stays', async ({ page }) => {
+	const seen = await open(page, OFF, { error: { code: 'fetch_error', message: 'You are probably offline.' } });
+	await page.getByRole('button', { name: 'Turn on' }).click();
+	await expect(result(page)).toHaveText('You are probably offline.');
 	await expect(page.getByRole('button', { name: 'Turn on' })).toBeEnabled();
 	expect(seen.loads).toBe(1);
 });

@@ -20,6 +20,8 @@ $has_lines = $data['refused'] || $data['training'] || $data['on_purpose'];
 // Without the counts we do not know if a bot came.
 $is_counted = $data['on'] && '' === $data['problem'] && ! array_intersect( array( 'counts', 'lines' ), $data['failed'] );
 $is_unseen  = $is_counted && 0 === $data['visits'] && ! $has_lines;
+$is_unsure  = $is_unseen && $data['unconfirmed'] > 0; // Bots can come while the site hides their address.
+$is_empty   = $is_unseen && ! $is_unsure;
 $groups     = array(); // Each: title, items (texts), note, and undo (a line for each item).
 
 if ( $data['server_errors'] ) {
@@ -41,17 +43,17 @@ if ( $unsure ) {
 	$groups[] = array( __( 'Not sure', 'genready' ), array( wp_sprintf( '%l', array_values( $unsure ) ) ), __( 'The log of All-In-One Security has refusals of the companies behind these bots. It does not say which bot it was.', 'genready' ) );
 }
 if ( $data['unread'] ) {
-	$groups[] = array( __( 'Came, but got no page', 'genready' ), array( wp_sprintf( '%l', $data['unread'] ) ), __( 'They got "page not found" or a server error.', 'genready' ) );
+	$groups[] = array( __( 'Came, but got no page', 'genready' ), array( wp_sprintf( '%l', $data['unread'] ) ), _n( 'It got "page not found" or a server error.', 'They got "page not found" or a server error.', count( $data['unread'] ), 'genready' ) );
 }
-if ( $data['none'] && ! $is_unseen ) {
-	$groups[] = array( __( 'No confirmed visit yet', 'genready' ), array( wp_sprintf( '%l', $data['none'] ) ), '' );
+if ( $data['none'] && ! $is_empty ) {
+	$groups[] = array( $is_unsure ? __( 'Not confirmed', 'genready' ) : __( 'No confirmed visit yet', 'genready' ), array( wp_sprintf( '%l', $data['none'] ) ), '' );
 }
-if ( $data['no_list'] && ! $is_unseen ) {
+if ( $data['no_list'] && ! $is_empty ) {
 	$groups[] = array( __( 'We cannot confirm', 'genready' ), array( wp_sprintf( '%l', $data['no_list'] ) ), __( 'These companies do not publish the addresses of their bots, so we cannot tell a real visit from a false one.', 'genready' ) );
 }
 // Otherwise "What this check cannot see" has these sentences.
-if ( ! $data['on'] && ! in_array( 'check', $data['failed'], true ) && Texts::logs( $data['early'] ) ) {
-	$groups[] = array( __( 'Firewall', 'genready' ), Texts::logs( $data['early'] ), '' );
+if ( ! $data['on'] && ! in_array( 'check', $data['failed'], true ) && Texts::logs( $data ) ) {
+	$groups[] = array( __( 'Firewall', 'genready' ), Texts::logs( $data ), '' );
 }
 $rules = Texts::rules( $data );
 if ( $rules ) {
@@ -64,7 +66,18 @@ if ( $rules ) {
 		<p class="genready-bots__count"><?php echo esc_html( wp_sprintf( '%l', $data['clear'] ) ); ?></p>
 		<p><?php echo esc_html( _n( 'This bot got pages from your site. We only see visits that reach WordPress.', 'These bots got pages from your site. We only see visits that reach WordPress.', count( $data['clear'] ), 'genready' ) ); ?></p>
 	</div>
-<?php elseif ( $is_unseen ) : ?>
+<?php elseif ( $is_unsure ) : ?>
+	<div class="genready-bots__clear">
+		<h3><?php esc_html_e( 'No confirmed visit yet', 'genready' ); ?></h3>
+		<p>
+			<?php
+			/* translators: %s: a number. */
+			echo esc_html( sprintf( _n( '%s visit used the name of an AI bot, but we could not confirm it.', '%s visits used the name of an AI bot, but we could not confirm any of them.', $data['unconfirmed'], 'genready' ), number_format_i18n( $data['unconfirmed'] ) ) );
+			?>
+			<?php esc_html_e( 'If this stays so, a service in front of your site can hide the address of the visitor. We then cannot tell if your site refuses real bots.', 'genready' ); ?>
+		</p>
+	</div>
+<?php elseif ( $is_empty ) : ?>
 	<div class="genready-bots__clear">
 		<h3><?php esc_html_e( 'No visit yet', 'genready' ); ?></h3>
 		<p><?php esc_html_e( 'The check is on, but we have not seen an AI bot yet. The first visit can take some days, so come back later.', 'genready' ); ?></p>
@@ -109,7 +122,7 @@ if ( $rules ) {
 		<?php endforeach; ?>
 	</dl>
 <?php endif; ?>
-<?php if ( $data['unconfirmed'] > 0 ) : ?>
+<?php if ( $data['unconfirmed'] > 0 && ! $is_unsure ) : ?>
 	<p class="genready-bots__quiet">
 		<?php
 		/* translators: %s: a number. */

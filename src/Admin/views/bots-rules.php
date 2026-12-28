@@ -49,7 +49,13 @@ foreach ( $rules as $i => $rule ) :
 			<summary><?php esc_html_e( 'How to fix', 'genready' ); ?><span class="screen-reader-text"> <?php echo esc_html( sprintf( __( '(%1$s, %2$s)', 'genready' ), $rule['file'], $place ) ); ?></span></summary>
 			<ol>
 				<?php foreach ( FixSteps::rule_steps( $rule ) as $step ) : ?>
-					<li><?php echo esc_html( $step ); ?></li>
+					<?php $added = explode( "\n", $step ); // The step, then lines for the file. ?>
+					<li>
+						<?php echo esc_html( array_shift( $added ) ); ?>
+						<?php foreach ( $added as $file_line ) : ?>
+							<br><code><?php echo esc_html( $file_line ); ?></code>
+						<?php endforeach; ?>
+					</li>
 				<?php endforeach; ?>
 			</ol>
 		</details>
