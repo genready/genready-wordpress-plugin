@@ -1,0 +1,314 @@
+<?php
+/**
+ * The base of the readers of the logs of other security plugins.
+ *
+ * @package GenReady
+ */
+
+namespace GenReady\Bots\Logs;
+
+use GenReady\Bots\Database;
+use GenReady\Bots\Lists;
+use GenReady\Bots\VisitorAddress;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * A reader runs only when the owner opens the tab, never on a visit. It reads the newest
+ * rows of the log of another plugin, drops the visits of people and of false bots, and sums
+ * the rest. The other plugin can change its tables at any update, so every problem (no table,
+ * no column, another type, a failed statement) gives null and nothing is printed or thrown.
+ *
+ * An IP address never leaves a reader. It is read, compared with the published lists and
+ * dropped. It is in no result, no exception text, no option and no log line.
+ * Never read a column that can hold a complete request (actionData, stacktrace):
+ * a subclass names each column that it needs.
+ */
+abstract class Log {
+	/** Most rows that one read takes from the log. */
+	const MAX_ROWS = 5000;
+
+	/** Most characters of a reason or rule text. The view escapes the text. */
+	const TEXT_LENGTH = 200;
+
+	/**
+	 * Seconds that the checks of the addresses may take. One check against the biggest lists
+	 * takes 1 to 2 ms, so 5,000 addresses that are all different can take seconds. After the
+	 * limit the rows that were not checked are left out, and oldest says so.
+	 */
+	const TIME_LIMIT = 2.0;
+
+	/** The word for a visit that came through a proxy. It cannot be a bot id or a list id. */
+	const PROXY = "\0proxy";
+
+	/**
+	 * Published address lists.
+	 *
+	 * @var Lists
+	 */
+	protected $lists;
+
+	/**
+	 * Set the lists.
+	 *
+	 * @param Lists $lists Published address lists.
+	 */
+	public function __construct( Lists $lists ) {
+		$this->lists = $lists;
+	}
+
+	/**
+	 * Names of the table, in the order to try.
+	 *
+	 * @param object $db The $wpdb.
+	 * @return string[]
+	 */
+	abstract protected function table_names( $db ): array;
+
+	/** The column with the time of a row (Unix time, can have decimals). */
+	abstract protected function time_column(): string;
+
+	/**
+	 * The statement that reads the newest rows: at most MAX_ROWS, newest first, only since $since.
+	 *
+	 * @param object $db    The $wpdb.
+	 * @param string $table Name of the table.
+	 * @param int    $since Unix time.
+	 * @return string Prepared SQL.
+	 */
+	abstract protected function query( $db, string $table, int $since ): string;
+
+	/**
+	 * What one row says, or null when the row is no refusal that we count.
+	 *
+	 * @param array $row A row of the log.
+	 * @return array|null time (int), ip (string, '' when it is unreadable), bot (id, or ''
+	 *                    when the log has no user agent), key (the part of the group after
+	 *                    the bot or list) and text (reason, or '').
+	 */
+	abstract protected function visit( array $row ): ?array;
+
+	/**
+	 * The row of the result for one group.
+	 *
+	 * @param array $group who, key, count, last_at and text (the most frequent one).
+	 */
+	abstract protected function shape( array $group ): array;
+
+	/**
+	 * The refusals of the last days.
+	 *
+	 * @param int $since Unix time. Rows before it are not read.
+	 * @return array|null rows (array[]), proxy (int, the visits that came with the address of a
+	 *                    proxy) and oldest (int, Unix time: the log answers from this time on).
+	 *                    Null when the log cannot be read, or has no row at all.
+	 */
+	public function read( int $since ): ?array {
+		$result = Database::guarded(
+			function ( $db ) use ( $since ) {
+				return $this->read_log( $db, $since );
+			},
+			null
+		);
+		return is_array( $result ) ? $result : null;
+	}
+
+	/**
+	 * Read and sum.
+	 *
+	 * @param object $db    The $wpdb.
+	 * @param int    $since Unix time.
+	 */
+	private function read_log( $db, int $since ): ?array {
+		$table = Database::find_table( $db, $this->table_names( $db ) );
+		if ( '' === $table ) {
+			return null;
+		}
+		$first = $this->first_time( $db, $table );
+		if ( null === $first ) {
+			return null;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- the statement is prepared by query().
+		$rows = $db->get_results( $this->query( $db, $table, $since ), ARRAY_A );
+		if ( Database::failed( $db ) || ! is_array( $rows ) ) {
+			return null;
+		}
+		return $this->sum( $rows, $first );
+	}
+
+	/**
+	 * The time of the oldest row in the whole log, of every kind of row. It says from which
+	 * day the log can answer.
+	 *
+	 * @param object $db    The $wpdb.
+	 * @param string $table Name of the table.
+	 * @return int|null Null when the log has no row or the statement fails.
+	 */
+	private function first_time( $db, string $table ): ?int {
+		$column = $this->time_column();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed column and a table name that exists.
+		$value = $db->get_var( "SELECT MIN({$column}) FROM `{$table}`" );
+		return Database::failed( $db ) ? null : self::time_of( $value );
+	}
+
+	/**
+	 * Sum the rows into groups. Rows are newest first.
+	 *
+	 * The result is complete from `oldest` on. When the whole log was read, this is the time
+	 * of its oldest row. When the read stops early (5,000 rows, or the time limit), rows
+	 * older than the last row that was checked are missing, so `oldest` is the time of that
+	 * row. A later reader must not claim more days than this.
+	 *
+	 * @param array[] $rows  Rows of the log.
+	 * @param int     $first Time of the oldest row in the log.
+	 */
+	private function sum( array $rows, int $first ): ?array {
+		$cloudflare = $this->lists->cloudflare();
+		$start      = microtime( true );
+		$groups     = array();
+		$memo       = array();
+		$proxy      = 0;
+		$last       = null;
+		$cut        = count( $rows ) >= self::MAX_ROWS;
+		foreach ( $rows as $row ) {
+			if ( microtime( true ) - $start >= static::TIME_LIMIT ) {
+				$cut = true;
+				break;
+			}
+			$visit = is_array( $row ) ? $this->visit( $row ) : null;
+			if ( null === $visit ) {
+				continue;
+			}
+			$last = $visit['time'];
+			$who  = '' === $visit['ip'] ? '' : $this->who( $visit['ip'], $visit['bot'], $cloudflare, $memo );
+			if ( self::PROXY === $who ) {
+				++$proxy;
+			} elseif ( '' !== $who ) {
+				$this->add( $groups, $who, $visit );
+			}
+		}
+		if ( $cut && null === $last ) {
+			return null;
+		}
+		return array(
+			'rows'   => $this->rows( $groups ),
+			'proxy'  => $proxy,
+			'oldest' => $cut ? (int) $last : $first,
+		);
+	}
+
+	/**
+	 * Who a visit belongs to. The same address and bot are checked once.
+	 *
+	 * @param string   $ip         Address.
+	 * @param string   $bot        Bot id, or '' when the log has no user agent.
+	 * @param string[] $cloudflare Ranges of Cloudflare.
+	 * @param array    $memo       Answers of this read.
+	 * @return string PROXY, a bot id, a list id, or '' (no bot we can prove).
+	 */
+	private function who( string $ip, string $bot, array $cloudflare, array &$memo ): string {
+		$id = $bot . "\0" . $ip;
+		if ( ! isset( $memo[ $id ] ) ) {
+			if ( VisitorAddress::is_proxy( $ip, $cloudflare ) ) {
+				$memo[ $id ] = self::PROXY;
+			} elseif ( '' !== $bot ) {
+				$memo[ $id ] = $this->lists->confirms( $bot, $ip ) ? $bot : '';
+			} else {
+				$memo[ $id ] = $this->lists->list_of( $ip );
+			}
+		}
+		return $memo[ $id ];
+	}
+
+	/**
+	 * Count a visit in its group.
+	 *
+	 * @param array  $groups Groups (by reference).
+	 * @param string $who    Bot or list id.
+	 * @param array  $visit  Result of visit().
+	 */
+	private function add( array &$groups, string $who, array $visit ): void {
+		$id = $who . "\0" . $visit['key'];
+		if ( ! isset( $groups[ $id ] ) ) {
+			$groups[ $id ] = array(
+				'who'     => $who,
+				'key'     => $visit['key'],
+				'count'   => 0,
+				'last_at' => 0,
+				'texts'   => array(),
+			);
+		}
+		++$groups[ $id ]['count'];
+		$groups[ $id ]['last_at'] = max( $groups[ $id ]['last_at'], $visit['time'] );
+		if ( '' !== $visit['text'] ) {
+			$text                            = $visit['text'];
+			$groups[ $id ]['texts'][ $text ] = ( $groups[ $id ]['texts'][ $text ] ?? 0 ) + 1;
+		}
+	}
+
+	/**
+	 * The rows of the result: most visits first, then the newest, then by name.
+	 *
+	 * @param array[] $groups Groups.
+	 * @return array[]
+	 */
+	private function rows( array $groups ): array {
+		usort(
+			$groups,
+			function ( $a, $b ) {
+				return array( $b['count'], $b['last_at'], $a['who'], (string) $a['key'] ) <=> array( $a['count'], $a['last_at'], $b['who'], (string) $b['key'] );
+			}
+		);
+		$rows = array();
+		foreach ( $groups as $group ) {
+			$group['text'] = self::most_frequent( $group['texts'] );
+			$rows[]        = $this->shape( $group );
+		}
+		return $rows;
+	}
+
+	/**
+	 * The text that is most frequent. At a tie the one that came first (the newest).
+	 *
+	 * @param array $texts Text => count.
+	 */
+	private static function most_frequent( array $texts ): string {
+		$best  = '';
+		$count = 0;
+		foreach ( $texts as $text => $times ) {
+			if ( $times > $count ) {
+				$best  = (string) $text;
+				$count = $times;
+			}
+		}
+		return $best;
+	}
+
+	/**
+	 * A time of a row as whole seconds.
+	 *
+	 * @param mixed $value Value of the column: a number, or a text with decimals.
+	 * @return int|null Null when it is no positive number.
+	 */
+	protected static function time_of( $value ): ?int {
+		return is_numeric( $value ) && $value > 0 ? (int) floor( (float) $value ) : null;
+	}
+
+	/**
+	 * Text of another plugin as plain text of a limited length: no control characters, one
+	 * space between words, valid UTF-8 (otherwise printable ASCII only). Markup stays as it
+	 * is: the view escapes it.
+	 *
+	 * @param mixed $text Text.
+	 */
+	protected static function plain( $text ): string {
+		if ( ! is_string( $text ) ) {
+			return '';
+		}
+		$text = 1 === preg_match( '//u', $text )
+			? preg_replace( '/[\p{C}\s]+/u', ' ', $text )
+			: preg_replace( '/[^\x20-\x7E]+/', ' ', $text );
+		$text = trim( (string) $text );
+		return 1 === preg_match( '/^.{0,' . self::TEXT_LENGTH . '}/us', $text, $found ) ? rtrim( $found[0] ) : '';
+	}
+}

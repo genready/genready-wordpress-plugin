@@ -1,0 +1,290 @@
+<?php
+/**
+ * Firewalls and other tools that run before WordPress.
+ *
+ * @package GenReady
+ */
+
+namespace GenReady\Bots;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Every PHP file that was loaded before wp-settings.php ran before WordPress. This finds
+ * auto_prepend_file and an include in wp-config.php in the same way, and it needs no read
+ * of .user.ini. The recorder cannot see a refusal of such a file.
+ *
+ * The files after wp-settings.php start are never looked at. This is where WordPress loads
+ * advanced-cache.php, db.php, object-cache.php, sunrise.php, the must-use plugins and the
+ * plugins, so none of them can show up here. A plugin in the must-use folder and our own
+ * files are no early firewall for the same reason.
+ *
+ * The result holds no path: a file name, never the folder.
+ */
+class EarlyFirewall {
+	/** File name => plugin folder. The file can be in any folder: the name is specific. */
+	const LOADERS = array(
+		'wordfence-waf.php'  => 'wordfence',
+		'aios-bootstrap.php' => 'all-in-one-wp-security-and-firewall',
+		'secnin-waf.php'     => 'security-ninja',
+		'malcare-waf.php'    => 'malcare-security',
+	);
+
+	/** Last two parts of the path => plugin folder. */
+	const NESTED_LOADERS = array(
+		'jetpack-waf/bootstrap.php' => 'jetpack',
+		'nfwlog/ninjafirewall.php'  => 'ninjafirewall',
+	);
+
+	/** Plugin folders that we know. A file of such a folder names the plugin. */
+	const FOLDERS = array(
+		'wordfence',
+		'all-in-one-wp-security-and-firewall',
+		'ninjafirewall',
+		'jetpack',
+		'jetpack-protect',
+		'security-ninja',
+		'patchstack',
+		'malcare-security',
+		'really-simple-ssl',
+	);
+
+	/** Jetpack and Jetpack Protect load the same file. The plugin folder whose files were loaded gives the name. */
+	const JETPACK = array( 'jetpack', 'jetpack-protect' );
+
+	/** Files of WordPress in the WordPress folder. */
+	const WORDPRESS_FILES = array( 'index.php', 'wp-blog-header.php', 'wp-load.php', 'wp-login.php', 'wp-config.php' );
+
+	/**
+	 * The firewalls and tools that ran before WordPress.
+	 *
+	 * One line for each tool: the first file of a tool is shown. Files of a plugin folder
+	 * belong to the plugin. Other files belong together when they are in the folder of an earlier
+	 * file or below it (a tool with its own library). A file in a folder that many things share
+	 * (the WordPress folder, wp-content, the plugin folder and the folders above them) stands
+	 * alone, because its neighbours are no part of it.
+	 *
+	 * @param string[] $included    get_included_files().
+	 * @param string   $abspath     ABSPATH.
+	 * @param string   $plugins_dir The plugin folder (WP_PLUGIN_DIR).
+	 * @return array[] array( 'slug' => string, 'file' => string ) each. An unknown tool has slug ''.
+	 */
+	public function find( array $included, string $abspath, string $plugins_dir ): array {
+		$where   = $this->places( $abspath, $plugins_dir );
+		$tools   = array();
+		$roots   = array();
+		$jetpack = array();
+		foreach ( $this->before_settings( $included, $where['root'] ) as $item ) {
+			list( $path, $file ) = $item;
+			if ( $this->is_ignored( $path, $where ) ) {
+				continue;
+			}
+			$slug = $this->known( $path, $where );
+			if ( null === $slug ) {
+				$this->add_unknown( $tools, $roots, $path, $file, $where );
+				continue;
+			}
+			$folder = self::plugin_folder( $path, $where );
+			if ( in_array( $folder, self::JETPACK, true ) ) {
+				$jetpack[ $folder ] = true;
+			}
+			$key = in_array( $slug, self::JETPACK, true ) ? 'jetpack' : $slug;
+			if ( ! isset( $tools[ $key ] ) ) {
+				$tools[ $key ] = array(
+					'slug' => $slug,
+					'file' => $file,
+				);
+			}
+		}
+		if ( isset( $tools['jetpack'] ) ) {
+			$tools['jetpack']['slug'] = 1 === count( $jetpack ) ? (string) key( $jetpack ) : 'jetpack';
+		}
+		return array_values( $tools );
+	}
+
+	/**
+	 * The files that came before wp-settings.php, as normalised path and file name.
+	 *
+	 * @param array    $included Files.
+	 * @param string[] $roots    The spellings of the WordPress folder.
+	 * @return array[] Empty when wp-settings.php is not in the list.
+	 */
+	private function before_settings( array $included, array $roots ): array {
+		$items = array();
+		foreach ( $included as $file ) {
+			if ( ! is_string( $file ) ) {
+				continue;
+			}
+			$path = self::normal( $file );
+			if ( 'wp-settings.php' === self::relative( $path, $roots ) ) {
+				return $items;
+			}
+			$items[] = array( $path, basename( str_replace( '\\', '/', $file ) ) );
+		}
+		return array();
+	}
+
+	/**
+	 * Whether a file is no early tool: a file of WordPress or of our own plugin, or the headers
+	 * file of Really Simple Security (it sets headers and refuses nobody).
+	 *
+	 * @param string $path  Normalised path.
+	 * @param array  $where The folders.
+	 */
+	private function is_ignored( string $path, array $where ): bool {
+		if ( null !== self::relative( $path, $where['own'] ) || 'advanced-headers.php' === self::relative( $path, $where['content'] ) ) {
+			return true;
+		}
+		$rel = self::relative( $path, $where['root'] );
+		if ( null !== $rel ) {
+			return in_array( $rel, self::WORDPRESS_FILES, true ) || 0 === strpos( $rel, 'wp-admin/' ) || 0 === strpos( $rel, 'wp-includes/' );
+		}
+		return in_array( $path, $where['config'], true );
+	}
+
+	/**
+	 * The plugin that a known file or folder names.
+	 *
+	 * @param string $path  Normalised path.
+	 * @param array  $where The folders.
+	 * @return string|null Plugin folder, or null.
+	 */
+	private function known( string $path, array $where ): ?string {
+		$folder = self::plugin_folder( $path, $where );
+		if ( null !== $folder && in_array( $folder, self::FOLDERS, true ) ) {
+			return $folder;
+		}
+		if ( 'firewall.php' === self::relative( $path, $where['content'] ) ) {
+			return 'really-simple-ssl';
+		}
+		$parts = array_slice( explode( '/', $path ), -2 );
+		return self::NESTED_LOADERS[ implode( '/', $parts ) ] ?? self::LOADERS[ end( $parts ) ] ?? null;
+	}
+
+	/**
+	 * The name of the plugin folder that holds a file.
+	 *
+	 * @param string $path  Normalised path.
+	 * @param array  $where The folders.
+	 * @return string|null Null for a file outside the plugin folder or directly in it.
+	 */
+	private static function plugin_folder( string $path, array $where ): ?string {
+		$rel = self::relative( $path, $where['plugins'] );
+		return null !== $rel && false !== strpos( $rel, '/' ) ? explode( '/', $rel, 2 )[0] : null;
+	}
+
+	/**
+	 * Add a file that we do not know, unless it belongs to a tool that is there.
+	 *
+	 * @param array  $tools Tools by key (by reference).
+	 * @param array  $roots Folders of the tools that we do not know (by reference).
+	 * @param string $path  Normalised path.
+	 * @param string $file  File name.
+	 * @param array  $where The folders.
+	 */
+	private function add_unknown( array &$tools, array &$roots, string $path, string $file, array $where ): void {
+		$root = $this->root( $path, $where );
+		foreach ( $roots as $known ) {
+			if ( '' !== $root && ( $root === $known || 0 === strpos( $root . '/', $known . '/' ) ) ) {
+				return;
+			}
+		}
+		if ( '' !== $root ) {
+			$roots[] = $root;
+		}
+		$tools[ '' === $root ? $path : 'dir:' . $root ] = array(
+			'slug' => '',
+			'file' => $file,
+		);
+	}
+
+	/**
+	 * The folder that a file shares with the files of its tool, or '' when the file stands alone.
+	 *
+	 * @param string $path  Normalised path.
+	 * @param array  $where The folders.
+	 */
+	private function root( string $path, array $where ): string {
+		$rel = self::relative( $path, $where['plugins'] );
+		if ( null !== $rel && false !== strpos( $rel, '/' ) ) {
+			return substr( $path, 0, strlen( $path ) - strlen( $rel ) ) . explode( '/', $rel, 2 )[0];
+		}
+		$folder = self::normal( dirname( $path ) );
+		foreach ( $where['shared'] as $shared ) {
+			if ( $folder === $shared || 0 === strpos( $shared . '/', $folder . '/' ) ) {
+				return '';
+			}
+		}
+		return $folder;
+	}
+
+	/**
+	 * The folders that matter, in every spelling (as given, and with symbolic links resolved).
+	 *
+	 * @param string $abspath     ABSPATH.
+	 * @param string $plugins_dir Plugin folder.
+	 * @return array root, plugins, content, own, config (lists of normalised paths) and shared.
+	 */
+	private function places( string $abspath, string $plugins_dir ): array {
+		$root    = self::spellings( $abspath );
+		$plugins = self::spellings( $plugins_dir );
+		$content = array_map( 'dirname', $plugins );
+		$above   = array_map( 'dirname', $root );
+		$config  = array_map(
+			function ( $folder ) {
+				return $folder . '/wp-config.php';
+			},
+			$above
+		);
+		return array(
+			'root'    => $root,
+			'plugins' => $plugins,
+			'content' => $content,
+			'own'     => self::spellings( dirname( __DIR__, 2 ) ),
+			'config'  => $config,
+			'shared'  => array_values( array_unique( array_merge( $root, $above, $content, $plugins, array( '' ) ) ) ),
+		);
+	}
+
+	/**
+	 * The path as given and as the file system spells it.
+	 *
+	 * @param string $dir Folder.
+	 * @return string[] Normalised, without double.
+	 */
+	private static function spellings( string $dir ): array {
+		$list = array( self::normal( $dir ) );
+		$real = '' === $dir ? false : realpath( $dir );
+		if ( false !== $real ) {
+			$list[] = self::normal( $real );
+		}
+		return array_values( array_unique( $list ) );
+	}
+
+	/**
+	 * The path with / as the separator, without double or last separator. A Windows path
+	 * (drive letter) is lower case, because Windows ignores the case.
+	 *
+	 * @param string $path Path.
+	 */
+	private static function normal( string $path ): string {
+		$path = rtrim( (string) preg_replace( '#/+#', '/', str_replace( '\\', '/', $path ) ), '/' );
+		return 1 === preg_match( '#^[A-Za-z]:/#', $path . '/' ) ? strtolower( $path ) : $path;
+	}
+
+	/**
+	 * The part of a path below one of the folders.
+	 *
+	 * @param string   $path    Normalised path.
+	 * @param string[] $folders Normalised folders.
+	 * @return string|null Null when the path is in none of them.
+	 */
+	private static function relative( string $path, array $folders ): ?string {
+		foreach ( $folders as $folder ) {
+			if ( '' !== $folder && 0 === strpos( $path, $folder . '/' ) ) {
+				return substr( $path, strlen( $folder ) + 1 );
+			}
+		}
+		return null;
+	}
+}

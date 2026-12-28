@@ -1,0 +1,238 @@
+<?php
+namespace GenReady\Tests\Unit\Bots;
+
+use GenReady\Bots\EarlyFirewall;
+use PHPUnit\Framework\TestCase;
+
+class EarlyFirewallTest extends TestCase {
+	const ROOT    = '/var/www/site/';
+	const PLUGINS = '/var/www/site/wp-content/plugins';
+
+	/** @var string[] Temporary folders to remove. */
+	private $folders = array();
+
+	protected function tearDown(): void {
+		foreach ( $this->folders as $folder ) {
+			self::remove_tree( $folder );
+		}
+		parent::tearDown();
+	}
+
+	private static function remove_tree( string $path ): void {
+		if ( is_link( $path ) || is_file( $path ) ) {
+			unlink( $path );
+			return;
+		}
+		if ( is_dir( $path ) ) {
+			foreach ( array_diff( scandir( $path ), array( '.', '..' ) ) as $name ) {
+				self::remove_tree( $path . '/' . $name );
+			}
+			rmdir( $path );
+		}
+	}
+
+	/** The files of a request: the WordPress start, the given early files, then wp-settings.php and what follows. */
+	private function request( array $early, array $late = array() ): array {
+		return array_merge(
+			array( '/var/www/site/index.php', '/var/www/site/wp-blog-header.php', '/var/www/site/wp-load.php' ),
+			$early,
+			array( '/var/www/site/wp-config.php', '/var/www/site/wp-settings.php' ),
+			$late
+		);
+	}
+
+	private function find( array $included, string $root = self::ROOT, string $plugins = self::PLUGINS ): array {
+		return ( new EarlyFirewall() )->find( $included, $root, $plugins );
+	}
+
+	/** The slugs in the order of the result. */
+	private function slugs( array $found ): array {
+		return array_column( $found, 'slug' );
+	}
+
+	public function known_files(): array {
+		return array(
+			'wordfence'    => array( '/var/www/site/wordfence-waf.php', 'wordfence' ),
+			'aios'         => array( '/var/www/site/aios-bootstrap.php', 'all-in-one-wp-security-and-firewall' ),
+			'ninja'        => array( '/var/www/site/wp-content/nfwlog/ninjafirewall.php', 'ninjafirewall' ),
+			'patchstack'   => array( '/var/www/site/wp-content/plugins/patchstack/includes/mu-plugin-ap.php', 'patchstack' ),
+			'secnin'       => array( '/var/www/site/secnin-waf.php', 'security-ninja' ),
+			'malcare'      => array( '/var/www/site/malcare-waf.php', 'malcare-security' ),
+			'rsssl'        => array( '/var/www/site/wp-content/firewall.php', 'really-simple-ssl' ),
+			'jetpack file' => array( '/var/www/site/wp-content/jetpack-waf/bootstrap.php', 'jetpack' ),
+		);
+	}
+
+	/**
+	 * @dataProvider known_files
+	 */
+	public function test_known_files( string $file, string $slug ): void {
+		$found = $this->find( $this->request( array( $file ) ) );
+		$this->assertCount( 1, $found );
+		$this->assertSame( $slug, $found[0]['slug'] );
+		$this->assertSame( basename( $file ), $found[0]['file'] );
+	}
+
+	public function test_files_of_a_plugin_folder_before_wp_settings_name_the_plugin_once(): void {
+		$found = $this->find(
+			$this->request(
+				array(
+					'/var/www/site/wordfence-waf.php',
+					'/var/www/site/wp-content/plugins/wordfence/waf/bootstrap.php',
+					'/var/www/site/wp-content/plugins/wordfence/vendor/wordfence/wf-waf/src/lib/health.php',
+					'/var/www/site/wp-content/plugins/wordfence/lib/wfVersionSupport.php',
+				)
+			)
+		);
+		$this->assertSame( array( 'wordfence' ), $this->slugs( $found ) );
+		$this->assertSame( 'wordfence-waf.php', $found[0]['file'], 'The first file is the one that is shown.' );
+	}
+
+	public function test_a_known_plugin_folder_without_its_loader_file_still_names_the_plugin(): void {
+		$found = $this->find( $this->request( array( '/var/www/site/wp-content/plugins/ninjafirewall/lib/x.php' ) ) );
+		$this->assertSame( array( 'ninjafirewall' ), $this->slugs( $found ) );
+		$this->assertSame( 'x.php', $found[0]['file'] );
+	}
+
+	public function test_wordpress_files_and_wp_config_are_ignored(): void {
+		$included = array(
+			'/var/www/site/index.php',
+			'/var/www/site/wp-blog-header.php',
+			'/var/www/site/wp-load.php',
+			'/var/www/site/wp-login.php',
+			'/var/www/site/wp-admin/admin.php',
+			'/var/www/site/wp-admin/includes/misc.php',
+			'/var/www/site/wp-includes/load.php',
+			'/var/www/site/wp-config.php',
+			'/var/www/wp-config.php',
+			'/var/www/site/wp-settings.php',
+		);
+		$this->assertSame( array(), $this->find( $included ) );
+	}
+
+	public function test_wp_config_further_up_is_no_wordpress_file(): void {
+		$found = $this->find( array( '/var/wp-config.php', '/var/www/site/wp-settings.php' ) );
+		$this->assertSame( array( 'wp-config.php' ), array_column( $found, 'file' ) );
+	}
+
+	public function test_advanced_headers_of_really_simple_security_is_ignored(): void {
+		$this->assertSame( array(), $this->find( $this->request( array( '/var/www/site/wp-content/advanced-headers.php' ) ) ) );
+	}
+
+	public function test_an_unknown_file_gives_its_name_and_no_path(): void {
+		$found = $this->find( $this->request( array( '/opt/security/prepend.php' ) ) );
+		$this->assertSame( array( array( 'slug' => '', 'file' => 'prepend.php' ) ), $found );
+		$this->assertStringNotContainsString( '/opt', (string) json_encode( $found ) );
+	}
+
+	public function test_files_after_wp_settings_are_ignored(): void {
+		$late = array(
+			'/var/www/site/wp-content/advanced-cache.php',
+			'/var/www/site/wp-content/object-cache.php',
+			'/var/www/site/wp-content/db.php',
+			'/var/www/site/wp-content/sunrise.php',
+			'/var/www/site/wp-content/mu-plugins/aios-firewall-loader.php',
+			'/var/www/site/wp-content/plugins/wordfence/wordfence.php',
+			'/var/www/site/wp-content/plugins/other/other.php',
+		);
+		$this->assertSame( array(), $this->find( $this->request( array(), $late ) ) );
+	}
+
+	public function test_without_wp_settings_in_the_list_nothing_is_reported(): void {
+		$this->assertSame( array(), $this->find( array( '/var/www/site/wordfence-waf.php' ) ) );
+	}
+
+	public function test_a_file_of_our_own_plugin_is_no_early_firewall(): void {
+		$own = dirname( __DIR__, 3 ) . '/src/Bots/Check.php';
+		$this->assertSame( array(), $this->find( $this->request( array( $own ) ) ) );
+	}
+
+	public function test_several_unknown_files_of_one_tool_give_one_line(): void {
+		$found = $this->find(
+			$this->request(
+				array(
+					'/opt/tool/prepend.php',
+					'/opt/tool/lib/a.php',
+					'/opt/tool/lib/deep/b.php',
+					'/opt/other/start.php',
+					'/var/www/site/wp-content/plugins/odd-firewall/boot.php',
+					'/var/www/site/wp-content/plugins/odd-firewall/src/x.php',
+				)
+			)
+		);
+		$this->assertSame( array( 'prepend.php', 'start.php', 'boot.php' ), array_column( $found, 'file' ) );
+		$this->assertSame( array( '', '', '' ), $this->slugs( $found ) );
+	}
+
+	public function test_unknown_files_in_a_shared_folder_are_not_one_tool(): void {
+		$found = $this->find( $this->request( array( '/var/www/site/one.php', '/var/www/site/two.php', '/var/www/site/wp-content/three.php', '/var/www/site/wp-content/plugins/four.php' ) ) );
+		$this->assertSame( array( 'one.php', 'two.php', 'three.php', 'four.php' ), array_column( $found, 'file' ) );
+	}
+
+	public function jetpack_cases(): array {
+		$loader = '/var/www/site/wp-content/jetpack-waf/bootstrap.php';
+		$plugin = '/var/www/site/wp-content/plugins/jetpack/vendor/composer/autoload_classmap.php';
+		$protect = '/var/www/site/wp-content/plugins/jetpack-protect/vendor/autoload.php';
+		return array(
+			'jetpack'         => array( array( $loader, $plugin ), 'jetpack' ),
+			'protect'         => array( array( $loader, $protect ), 'jetpack-protect' ),
+			'both'            => array( array( $loader, $plugin, $protect ), 'jetpack' ),
+			'none'            => array( array( $loader ), 'jetpack' ),
+			'protect no file' => array( array( $protect ), 'jetpack-protect' ),
+		);
+	}
+
+	/**
+	 * @dataProvider jetpack_cases
+	 */
+	public function test_jetpack_and_jetpack_protect_share_one_file_and_the_loaded_one_gives_the_slug( array $files, string $slug ): void {
+		$found = $this->find( $this->request( $files ) );
+		$this->assertSame( array( $slug ), $this->slugs( $found ) );
+	}
+
+	public function test_a_path_with_a_symbolic_link_in_the_wordpress_folder(): void {
+		$real = sys_get_temp_dir() . '/genready-early-' . bin2hex( random_bytes( 6 ) );
+		mkdir( $real . '/wp-content/plugins/wordfence', 0777, true );
+		$link            = $real . '-link';
+		$this->folders[] = $real;
+		$this->folders[] = $link;
+		symlink( $real, $link );
+		$real  = (string) realpath( $real );
+		$found = $this->find(
+			array(
+				$real . '/index.php',
+				$real . '/wp-load.php',
+				$real . '/wp-config.php',
+				$real . '/wordfence-waf.php',
+				$real . '/wp-content/plugins/wordfence/waf/bootstrap.php',
+				$real . '/wp-settings.php',
+			),
+			$link . '/',
+			$link . '/wp-content/plugins'
+		);
+		$this->assertSame( array( 'wordfence' ), $this->slugs( $found ) );
+	}
+
+	public function test_windows_paths(): void {
+		$root  = 'C:\\inetpub\\wwwroot\\site\\';
+		$found = $this->find(
+			array(
+				'C:\\inetpub\\wwwroot\\site\\index.php',
+				'C:\\inetpub\\wwwroot\\wp-config.php',
+				'c:\\inetpub\\wwwroot\\site\\wordfence-waf.php',
+				'C:\\inetpub\\wwwroot\\site\\wp-content\\plugins\\wordfence\\waf\\bootstrap.php',
+				'D:\\tools\\prepend.php',
+				'C:\\inetpub\\wwwroot\\site\\wp-settings.php',
+			),
+			$root,
+			'C:/inetpub/wwwroot/site/wp-content/plugins'
+		);
+		$this->assertSame( array( 'wordfence', '' ), $this->slugs( $found ) );
+		$this->assertSame( 'prepend.php', $found[1]['file'] );
+	}
+
+	public function test_a_value_that_is_no_text_is_skipped(): void {
+		$included = $this->request( array( 123, null, '/opt/security/prepend.php' ) );
+		$this->assertSame( array( 'prepend.php' ), array_column( $this->find( $included ), 'file' ) );
+	}
+}
