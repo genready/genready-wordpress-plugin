@@ -18,6 +18,10 @@
  *   POST /fake-wp      { mode }                    'off': answer every /api/v1/wp/ call with the server's 503
  *   POST /proof-block  { on }                      the proof route answers 404 while on
  *   POST /permalinks   { structure }               set the permalink structure and flush the rules
+ *   GET  /bots                                     what the check for refused bots keeps: file, table, rows, event
+ *   POST /lock-files   { on }                      while on, WordPress cannot write files without a password
+ *   POST /move-plugin  { away }                    rename the plugin folder, or give the old name back
+ *   POST /debug-log    { line }                    write a line in debug.log and return the file
  *   POST /proof-probe                              delete one option row twice (SQLite delete count, spec 16.5)
  *
  * It also logs every outbound HTTP request (URL and whether the request was a front-end page view)
@@ -250,12 +254,42 @@ add_filter(
 	3
 );
 
+// The check for refused bots.
+add_filter(
+	'filesystem_method',
+	static function ( $method ) {
+		return get_option( 'e2e_lock_files' ) ? 'ftpext' : $method;
+	}
+);
+
 add_action(
 	'rest_api_init',
 	static function () {
 		$admin = static function () {
 			return current_user_can( 'manage_options' );
 		};
+		register_rest_route(
+			'genready-e2e/v1',
+			'/bots',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => $admin,
+				'callback'            => static function () {
+					global $wpdb;
+					$table = $wpdb->prefix . 'genready_bot_visits';
+					clearstatcache();
+					wp_cache_flush();
+					$has = $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+					return array(
+						'file'    => file_exists( WPMU_PLUGIN_DIR . '/0-genready-bots.php' ),
+						'table'   => $has,
+						'columns' => $has ? $wpdb->get_col( "SHOW COLUMNS FROM {$table}" ) : array(),
+						'rows'    => $has ? array_map( static fn( $row ) => array_map( 'strval', $row ), $wpdb->get_results( "SELECT * FROM {$table}", ARRAY_A ) ) : array(),
+						'event'   => false !== strpos( (string) wp_json_encode( get_option( 'cron' ) ), 'genready_bot_lists_weekly' ),
+					);
+				},
+			)
+		);
 		$post  = static function ( string $path, callable $callback ) use ( $admin ) {
 			register_rest_route(
 				'genready-e2e/v1',
@@ -299,6 +333,31 @@ add_action(
 				$wp_rewrite->set_permalink_structure( (string) $request->get_param( 'structure' ) );
 				flush_rewrite_rules();
 				return array( 'ok' => true );
+			}
+		);
+		$post(
+			'/lock-files',
+			static function ( WP_REST_Request $request ) {
+				update_option( 'e2e_lock_files', $request->get_param( 'on' ) ? 1 : 0 );
+				return array( 'ok' => true );
+			}
+		);
+		$post(
+			'/move-plugin',
+			static function ( WP_REST_Request $request ) {
+				$names = array( WP_PLUGIN_DIR . '/genready', WP_PLUGIN_DIR . '/moved-away' );
+				$names = $request->get_param( 'away' ) ? $names : array_reverse( $names );
+				if ( ! rename( $names[0], $names[1] ) ) {
+					return new WP_Error( 'e2e', 'rename failed', array( 'status' => 500 ) );
+				}
+				return array( 'ok' => true );
+			}
+		);
+		$post(
+			'/debug-log',
+			static function ( WP_REST_Request $request ) {
+				error_log( (string) $request->get_param( 'line' ) );
+				return array( 'content' => (string) file_get_contents( WP_CONTENT_DIR . '/debug.log' ) );
 			}
 		);
 		// Spec 16.5: the second DELETE of one option row must affect 0 rows on SQLite too.

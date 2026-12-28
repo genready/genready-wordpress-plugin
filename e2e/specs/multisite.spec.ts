@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
-import { account, card, connectWithKey, helper, login, openGenReady } from '../lib/helpers';
+import { HAS_SERVER, account, card, connectWithKey, helper, login, openGenReady } from '../lib/helpers';
 
 // Runs on blueprints/multisite.json with GENREADY_E2E_SITE_URL=http://127.0.0.1 (see run-all.sh):
 // WordPress multisite cannot run on a port, so the network's URLs have none. The browser maps
@@ -9,6 +9,7 @@ const PLAYGROUND = 'http://127.0.0.1:9411';
 const ROBOTS = '# Written by hand before GenReady\nUser-agent: *\nDisallow: /private/\n';
 const LLMS = '# Hand-written llms.txt\n\n> Written before GenReady.\n';
 const NETWORK_LLMS = 'This site is part of a multisite network. Only a network admin on the main site can change llms.txt in the root folder.';
+const NETWORK_BOTS = 'This check does not work on a multisite network yet.';
 const SUBDIR_ROBOTS = 'robots.txt works only at the root of a domain. This site lives in a subfolder, so GenReady cannot change robots.txt from WordPress.';
 
 async function mapPortlessSite(context: BrowserContext): Promise<void> {
@@ -42,6 +43,7 @@ test.skip(process.env.GENREADY_E2E_MULTISITE !== '1', 'runs only on the multisit
 test.use({ launchOptions: { args: ['--disable-features=HttpsUpgrades,HttpsFirstBalancedMode,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeV2ForEngagedSites'] } });
 
 test('sub-site admin: the shared files are refused and nothing is written', async ({ page, context }) => {
+	test.skip(!HAS_SERVER, 'needs the GenReady test server');
 	await mapPortlessSite(context);
 	await login(page, 'subadmin');
 	await connectWithKey(page, account('pro').apiKey, '/site2');
@@ -87,6 +89,7 @@ test('sub-site admin: the shared files are refused and nothing is written', asyn
 });
 
 test('network admin on the main site: robots.txt applies in file mode and undoes', async ({ page, context }) => {
+	test.skip(!HAS_SERVER, 'needs the GenReady test server');
 	await mapPortlessSite(context);
 	await login(page);
 	await connectWithKey(page, account('pro').apiKey);
@@ -109,4 +112,30 @@ test('network admin on the main site: robots.txt applies in file mode and undoes
 	await robots.button('undo').click();
 	await expect(robots.result).toContainText('Undone.');
 	expect(await tools.readFile('robots.txt')).toBe(ROBOTS);
+});
+
+test('the check for refused bots says that it does not work on a network', async ({ page, context }) => {
+	await mapPortlessSite(context);
+	await login(page);
+	await openGenReady(page, 'bots');
+	await expect(page.getByText(NETWORK_BOTS)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Turn on' })).toHaveCount(0);
+
+	const answers = await page.evaluate(async () => {
+		const wp = (window as unknown as { wp: { apiFetch: (o: object) => Promise<unknown> } }).wp;
+		const out: string[] = [];
+		for (const [route, data] of [['on', {}], ['off', {}], ['purpose', { key: 'Googlebot', on: true }]] as const) {
+			try {
+				await wp.apiFetch({ path: `/genready/v1/bots/${route}`, method: 'POST', data });
+				out.push('accepted');
+			} catch (error) {
+				out.push((error as { message?: string }).message || 'error');
+			}
+		}
+		return out;
+	});
+	expect(answers).toEqual([NETWORK_BOTS, NETWORK_BOTS, NETWORK_BOTS]);
+	const tools = await helper(page, PLAYGROUND);
+	expect(await tools.bots()).toMatchObject({ file: false, table: false, event: false });
+	expect(await tools.option('genready_bots_on')).toBeNull();
 });

@@ -17,7 +17,12 @@ playground_pids() {
 host_ok() {
 	local status avail
 	local need=${GENREADY_E2E_MIN_MB:-1200}
-	status=$(gh run list --repo odb366/genready-ai --workflow "Deploy GenReady" --limit 1 --json status -q '.[0].status' 2>/dev/null || echo unknown)
+	# A runner of GitHub Actions is not the host of GenReady, so no deploy can run there.
+	if [ "${GITHUB_ACTIONS:-}" = true ]; then
+		status=none
+	else
+		status=$(gh run list --repo odb366/genready-ai --workflow "Deploy GenReady" --limit 1 --json status -q '.[0].status' 2>/dev/null || echo unknown)
+	fi
 	avail=$(free -m | awk 'NR==2 {print $7}')
 	if [ "$status" = "in_progress" ] || [ "$status" = "queued" ] || [ "$status" = "unknown" ] || [ -z "$status" ]; then
 		echo "host check: deploy status is '$status'" >&2
