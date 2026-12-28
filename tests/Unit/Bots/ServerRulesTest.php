@@ -3,6 +3,7 @@ namespace GenReady\Tests\Unit\Bots;
 
 use Brain\Monkey;
 use GenReady\Bots\Catalog;
+use GenReady\Bots\HtaccessReader;
 use GenReady\Bots\ServerRules;
 use PHPUnit\Framework\TestCase;
 
@@ -76,7 +77,8 @@ class ServerRulesTest extends TestCase {
 		$found = $this->find( "RewriteCond %{HTTP_USER_AGENT} bot|crawl|spider [NC]\nRewriteRule .* - [F]\n" );
 		$this->assertContains( 'Googlebot', $found[0]['bots'] );
 		$this->assertContains( 'GPTBot', $found[0]['bots'] );
-		$this->assertNotContains( 'DuckAssistBot', array_diff( $found[0]['bots'], array( 'DuckAssistBot' ) ) );
+		$this->assertContains( 'DuckAssistBot', $found[0]['bots'] );
+		$this->assertNotContains( 'Claude-User', $found[0]['bots'], 'Its text has no bot, crawl or spider.' );
 	}
 
 	public function test_a_start_anchor_does_not_match(): void {
@@ -167,6 +169,162 @@ class ServerRulesTest extends TestCase {
 		$this->assertSame( array(), $this->find( "RewriteCond %{HTTP_USER_AGENT} (builtwith|ccbot) [NC]\nRewriteRule ^ /wp-content/plugins/x/router/empty.html [END]\n" ) );
 	}
 
+	// The bots that the rules let pass.
+
+	private function refuse( string $conditions ): string {
+		return $conditions . "RewriteRule .* - [F]\n";
+	}
+
+	public function test_a_negated_condition_that_is_joined_with_and_takes_its_bots_away(): void {
+		$found = $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} !Googlebot [NC]\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\n" ) );
+		$this->assertCount( 1, $found );
+		$this->assertSame( 2, $found[0]['line'] );
+		$this->assertNotContains( 'Googlebot', $found[0]['bots'] );
+		$this->assertContains( 'bingbot', $found[0]['bots'] );
+		$this->assertContains( 'GPTBot', $found[0]['bots'] );
+	}
+
+	public function test_a_negated_condition_with_two_bots(): void {
+		$found = $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} !(googlebot|bingbot) [NC]\nRewriteCond %{HTTP_USER_AGENT} bot|spider|crawl [NC]\n" ) );
+		$this->assertNotContains( 'Googlebot', $found[0]['bots'] );
+		$this->assertNotContains( 'bingbot', $found[0]['bots'] );
+		$this->assertContains( 'GPTBot', $found[0]['bots'] );
+	}
+
+	public function test_a_negated_condition_after_the_positive_one(): void {
+		$found = $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} bot [NC]\nRewriteCond %{HTTP_USER_AGENT} !googlebot [NC]\n" ) );
+		$this->assertSame( array( 1 ), array_column( $found, 'line' ) );
+		$this->assertNotContains( 'Googlebot', $found[0]['bots'] );
+		$this->assertContains( 'bingbot', $found[0]['bots'] );
+	}
+
+	public function test_a_negated_condition_that_is_joined_with_or_is_skipped(): void {
+		$found = $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} !Googlebot [NC,OR]\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\n" ) );
+		$this->assertContains( 'Googlebot', $found[0]['bots'] );
+		$found = $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} bot [NC,OR]\nRewriteCond %{HTTP_USER_AGENT} !Googlebot [NC]\n" ) );
+		$this->assertContains( 'Googlebot', $found[0]['bots'] );
+	}
+
+	public function test_a_finding_with_no_bot_left_goes_away(): void {
+		$this->assertSame( array(), $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} !bot [NC]\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\n" ) ) );
+		$this->assertSame( array(), $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} !googlebot [NC]\nRewriteCond %{HTTP_USER_AGENT} googlebot [NC]\n" ) ) );
+		$this->assertSame( array(), $this->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteCond %{HTTP_USER_AGENT} bingbot [NC]\n" ) ), 'Both must be true.' );
+	}
+
+	public function test_a_negated_condition_that_cannot_be_tested_takes_all_bots_away_and_says_so(): void {
+		foreach ( array( '!(gpt', '!(?:.*.*.*.*.*.*.*)(?:y|z)', '!-f', '!' ) as $pattern ) {
+			$rules = new ServerRules( '/unused/' );
+			$found = $rules->find( $this->refuse( "RewriteCond %{HTTP_USER_AGENT} {$pattern}\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\n" ) );
+			$this->assertSame( array(), $found, $pattern );
+			$this->assertTrue( $rules->incomplete(), $pattern );
+		}
+	}
+
+	public function test_a_negated_condition_on_another_variable_does_not_take_a_bot_away(): void {
+		$found = $this->find( $this->refuse( "RewriteCond %{REQUEST_URI} !^/public\nRewriteCond %{HTTP_USER_AGENT} ccbot [NC]\n" ) );
+		$this->assertSame( array( 2 => array( 'CCBot' ) ), $this->bots_by_line( $found ) );
+	}
+
+	public function test_an_earlier_rule_that_lets_bots_pass(): void {
+		$pass = "RewriteCond %{HTTP_USER_AGENT} (googlebot|bingbot) [NC]\nRewriteRule PATTERN - [L]\n";
+		foreach ( array( '.*', '^', '^.*$', '(.*)', '^(.*)$', '.?', '.', '$' ) as $pattern ) {
+			foreach ( array( '[L]', '[END]', '[L,NC]' ) as $flags ) {
+				$content = str_replace( '[L]', $flags, str_replace( 'PATTERN', $pattern, $pass ) ) . "RewriteCond %{HTTP_USER_AGENT} bot [NC]\nRewriteRule .* - [F]\n";
+				$found   = $this->find( $content );
+				$this->assertSame( array( 3 ), array_column( $found, 'line' ), $pattern . ' ' . $flags );
+				$this->assertNotContains( 'Googlebot', $found[0]['bots'], $pattern . ' ' . $flags );
+				$this->assertNotContains( 'bingbot', $found[0]['bots'], $pattern . ' ' . $flags );
+				$this->assertContains( 'GPTBot', $found[0]['bots'], $pattern . ' ' . $flags );
+			}
+		}
+	}
+
+	/**
+	 * @dataProvider rules_that_pass_nobody
+	 */
+	public function test_a_rule_that_does_not_let_the_bots_pass( string $rule ): void {
+		$content = "RewriteCond %{HTTP_USER_AGENT} (googlebot|bingbot) [NC]\n{$rule}\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\nRewriteRule .* - [F]\n";
+		$found   = $this->find( $content );
+		$this->assertContains( 'Googlebot', $found[0]['bots'], $rule );
+		$this->assertContains( 'bingbot', $found[0]['bots'], $rule );
+	}
+
+	public function rules_that_pass_nobody(): array {
+		return array(
+			'one page' => array( 'RewriteRule ^private/$ - [L]' ),
+			'empty path' => array( 'RewriteRule ^$ - [L]' ),
+			'a rewrite' => array( 'RewriteRule .* /cache/index.html [L]' ),
+			'no stop' => array( 'RewriteRule .* - [NC]' ),
+			'a redirect' => array( 'RewriteRule .* - [R=302,L]' ),
+			'a chain' => array( 'RewriteRule .* - [C,L]' ),
+			'a skip' => array( 'RewriteRule .* - [S=1,L]' ),
+		);
+	}
+
+	public function test_a_rule_with_a_condition_on_another_variable_does_not_let_a_bot_pass(): void {
+		$content = "RewriteCond %{HTTP_USER_AGENT} googlebot [NC]\nRewriteCond %{REMOTE_ADDR} ^203\\.0\\.113\\.\n  RewriteRule .* - [L]\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\nRewriteRule .* - [F]\n";
+		$this->assertContains( 'Googlebot', $this->find( $content )[0]['bots'] );
+		$content = "RewriteCond %{HTTP_USER_AGENT} googlebot [NC]\nRewriteRule .* - [L]\nRewriteRule .* - [L]\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\nRewriteRule .* - [F]\n";
+		$this->assertNotContains( 'Googlebot', $this->find( $content )[0]['bots'] );
+	}
+
+	public function test_a_rule_that_lets_bots_pass_counts_only_for_the_rules_after_it(): void {
+		$content = "RewriteCond %{HTTP_USER_AGENT} bot [NC]\nRewriteRule .* - [F]\nRewriteCond %{HTTP_USER_AGENT} googlebot [NC]\nRewriteRule .* - [L]\n";
+		$this->assertContains( 'Googlebot', $this->find( $content )[0]['bots'] );
+	}
+
+	public function test_a_rule_that_lets_bots_pass_does_not_touch_a_variable_of_setenvif(): void {
+		$content = "RewriteCond %{HTTP_USER_AGENT} googlebot [NC]\nRewriteRule .* - [L]\nSetEnvIfNoCase User-Agent googlebot bad\nDeny from env=bad\n";
+		$this->assertSame( array( 3 => array( 'Googlebot' ) ), $this->bots_by_line( $this->find( $content ) ) );
+	}
+
+	public function test_a_negated_condition_in_a_rule_that_lets_bots_pass(): void {
+		// Everybody except Googlebot passes; then the rule after it can refuse Googlebot only.
+		$content = "RewriteCond %{HTTP_USER_AGENT} !googlebot [NC]\nRewriteRule .* - [L]\nRewriteCond %{HTTP_USER_AGENT} bot [NC]\nRewriteRule .* - [F]\n";
+		$found   = $this->find( $content );
+		$this->assertSame( array( 'Googlebot' ), $found[0]['bots'] );
+	}
+
+	// The scope of the rewrite rules.
+
+	public function test_rewrite_rules_after_rewriteengine_off_are_not_reported(): void {
+		$rule = "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [F]\n";
+		$this->assertSame( array(), $this->find( "RewriteEngine Off\n{$rule}" ) );
+		$this->assertSame( array(), $this->find( "rewriteengine off\n{$rule}" ) );
+		$this->assertSame( array( 5 => array( 'CCBot' ) ), $this->bots_by_line( $this->find( "RewriteEngine Off\n{$rule}RewriteEngine On\n{$rule}" ) ) );
+		$this->assertSame( array( 1 => array( 'CCBot' ) ), $this->bots_by_line( $this->find( "{$rule}RewriteEngine Off\n{$rule}" ) ) );
+	}
+
+	public function test_rewrite_rules_in_a_block_for_no_rewrite_module_are_not_reported(): void {
+		$rule = "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [F]\n";
+		$this->assertSame( array(), $this->find( "<IfModule !mod_rewrite.c>\n{$rule}</IfModule>\n" ) );
+		$this->assertSame( array(), $this->find( "<ifmodule \"!mod_rewrite\">\n<Files x>\n{$rule}</Files>\n</IfModule>\n" ) );
+		$this->assertSame( array( 6 => array( 'CCBot' ) ), $this->bots_by_line( $this->find( "<IfModule !mod_rewrite.c>\n</IfModule>\n<IfModule mod_rewrite.c>\nRewriteEngine On\n# x\n{$rule}</IfModule>\n" ) ) , 'The block ended.' );
+	}
+
+	// A variable that is removed.
+
+	public function test_a_later_setenvif_that_removes_the_variable_takes_its_bots_away(): void {
+		$content = "SetEnvIfNoCase User-Agent bot bad_bot\nSetEnvIfNoCase User-Agent \"Googlebot\" !bad_bot\nDeny from env=bad_bot\n";
+		$found   = $this->find( $content );
+		$this->assertSame( array( 1 ), array_column( $found, 'line' ) );
+		$this->assertNotContains( 'Googlebot', $found[0]['bots'] );
+		$this->assertContains( 'bingbot', $found[0]['bots'] );
+		$before = $this->find( "SetEnvIfNoCase User-Agent \"Googlebot\" !bad_bot\nSetEnvIfNoCase User-Agent bot bad_bot\nDeny from env=bad_bot\n" );
+		$this->assertContains( 'Googlebot', $before[0]['bots'], 'A removal before the set does nothing.' );
+		$other = $this->find( "SetEnvIfNoCase User-Agent bot bad_bot\nBrowserMatchNoCase Googlebot !other\nDeny from env=bad_bot\n" );
+		$this->assertContains( 'Googlebot', $other[0]['bots'] );
+		$all = $this->find( "SetEnvIfNoCase User-Agent googlebot bad_bot\nBrowserMatchNoCase googlebot !bad_bot\nDeny from env=bad_bot\n" );
+		$this->assertSame( array(), $all );
+	}
+
+	public function test_a_removal_that_cannot_be_tested_takes_all_bots_away_and_says_so(): void {
+		$rules = new ServerRules( '/unused/' );
+		$found = $rules->find( "SetEnvIfNoCase User-Agent bot bad_bot\nSetEnvIfNoCase User-Agent (gpt !bad_bot\nDeny from env=bad_bot\n" );
+		$this->assertSame( array(), $found );
+		$this->assertTrue( $rules->incomplete() );
+	}
+
 	// The environment variable.
 
 	public function test_setenvif_with_deny_and_with_require(): void {
@@ -229,10 +387,12 @@ class ServerRulesTest extends TestCase {
 	}
 
 	public function test_a_windows_line_end_is_no_part_of_the_line(): void {
-		$found = $this->find( "RewriteCond %{HTTP_USER_AGENT} ^CCBot$ [NC]\r\nRewriteRule .* - [F]\r\n" );
-		$this->assertSame( array(), $found, 'The real text has more than CCBot.' );
-		$found = $this->find( "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\r\nRewriteRule .* - [F]\r\n" );
-		$this->assertSame( 'RewriteCond %{HTTP_USER_AGENT} ccbot [NC]', $found[0]['text'] );
+		// With a "\r" left in the flags, [NC] and [F] would not be flags, and nothing would be found.
+		$found = $this->find( "RewriteCond %{HTTP_USER_AGENT} COMMONCRAWL\\.ORG [NC]\r\nRewriteRule .* - [F]\r\n" );
+		$this->assertSame( array( 1 => array( 'CCBot' ) ), $this->bots_by_line( $found ) );
+		$this->assertSame( 'RewriteCond %{HTTP_USER_AGENT} COMMONCRAWL\\.ORG [NC]', $found[0]['text'] );
+		$found = $this->find( "RewriteCond %{HTTP_USER_AGENT} faq/\\)\$\r\nRewriteRule .* - [F]\r\n" );
+		$this->assertSame( array( 'CCBot' ), $found[0]['bots'], 'The end of the line is no part of the pattern.' );
 	}
 
 	public function test_a_line_that_ends_in_a_backslash_goes_on(): void {
@@ -311,7 +471,7 @@ class ServerRulesTest extends TestCase {
 		$content = "RewriteCond %{HTTP_USER_AGENT} (gpt\nRewriteRule .* - [F]\n"
 			. "RewriteCond %{HTTP_USER_AGENT} (a+)+\$\nRewriteRule .* - [F]\n"
 			. "RewriteCond %{HTTP_USER_AGENT} ^(?:.*.*.*.*.*.*.*)(?:y|z)\nRewriteRule .* - [F]\n"
-			. "RewriteCond %{HTTP_USER_AGENT} \\\nRewriteRule .* - [F]\n"
+			. "RewriteCond %{HTTP_USER_AGENT} [abc\nRewriteRule .* - [F]\n"
 			. "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [F]\n";
 		$start   = microtime( true );
 		$found   = $this->find( $content );
@@ -399,7 +559,7 @@ class ServerRulesTest extends TestCase {
 	}
 
 	public function test_a_line_that_is_too_long_is_skipped(): void {
-		$long = "RewriteCond %{HTTP_USER_AGENT} ccbot|" . str_repeat( 'x', ServerRules::MAX_LINE ) . " [NC]\nRewriteRule .* - [F]\n";
+		$long = "RewriteCond %{HTTP_USER_AGENT} ccbot|" . str_repeat( 'x', HtaccessReader::MAX_LINE ) . " [NC]\nRewriteRule .* - [F]\n";
 		$this->assertSame( array(), $this->find( $long ) );
 	}
 

@@ -18,9 +18,21 @@ defined( 'ABSPATH' ) || exit;
  * What it reports: a RewriteCond on the user agent, when the next RewriteRule refuses ([F], [G],
  * [R=4xx]), and SetEnvIf or BrowserMatch on the user agent, when a "Deny from env=" or a
  * "Require not env" for the variable is in the same file. The words on the screen say "can refuse",
- * because other conditions can apply (the path, the address, a condition that is joined with AND).
- * So a condition on another variable (REQUEST_URI, REMOTE_ADDR...) does not count, and it does not
- * hide the user agent condition beside it.
+ * because other conditions can apply (the path, the address). So a condition on another variable
+ * (REQUEST_URI, REMOTE_ADDR...) does not count, and it does not hide the user agent condition
+ * beside it.
+ *
+ * Which bots a rule can refuse: the conditions of a rule are groups. Conditions joined with [OR] are
+ * one group, and the groups are joined with AND, as in Apache. A bot can be refused when each group
+ * can be true for it. A positive pattern is true for the bots that it matches. A negated pattern
+ * ("!Googlebot") is true for the others. So "allow Googlebot, block other bots" does not name
+ * Googlebot. A condition that we cannot test counts as true, except a negated one: it counts as
+ * false (a false alarm is worse than a missed rule), and incomplete() gives true.
+ * A rule that lets bots pass (only conditions on the user agent, a pattern for every page, the
+ * target "-", and [L] or [END]) takes those bots away from the rewrite rules after it. A SetEnvIf
+ * that removes a variable ("!name") takes its bots away from the sets before it.
+ * Apache does not run rewrite rules after "RewriteEngine Off" or in "<IfModule !mod_rewrite.c>":
+ * those are not reported.
  *
  * What it does not see (a missed rule is better than a false alarm for a cache plugin):
  * - a RewriteCond on %{ENV:name} that follows a SetEnvIf (the value of the variable would need a
@@ -32,36 +44,22 @@ defined( 'ABSPATH' ) || exit;
  * - "=text" compares the whole text. No real user agent equals a short text, so it finds almost
  *   nothing, as Apache does.
  *
- * Apache patterns are PCRE. Each pattern runs with a small backtrack limit and without the JIT (the
- * JIT does not stop every slow pattern), both restored afterwards also when something throws. A
- * file with 10,000 bad lines still ends in a short time: after MAX_PATTERNS patterns or MAX_SECONDS
- * the rest of the file is not tested, what was found stays, and incomplete() gives true.
+ * The lines are read by HtaccessReader and the patterns are tested by PatternMatcher (small backtrack
+ * limit, no JIT, restored afterwards also when something throws). A file with 10,000 bad lines still
+ * ends in a short time: after MAX_PATTERNS patterns or MAX_SECONDS the rest of the file is not
+ * tested, what was found stays, and incomplete() gives true.
  */
 class ServerRules {
 	/** The largest file that we read. */
 	const MAX_BYTES = 1048576;
-	/** Apache refuses a longer line (and the page of the site gives a 500), so we skip it. */
-	const MAX_LINE = 8192;
 	/** The text of a rule that we give back is cut at this length (and '...' is added). */
 	const MAX_TEXT = 300;
-	/** The most patterns that we test in one file. */
-	const MAX_PATTERNS = 10000;
-	/** The most time that one file may take. */
-	const MAX_SECONDS = 1.5;
-	/** The backtrack limit for the test of one pattern. */
-	const BACKTRACK_LIMIT = 10000;
-	/** The most words that we read from a line. */
-	const MAX_WORDS = 16;
-	/** Characters that can stand around a pattern. The first that is not in the pattern is the delimiter. */
-	const DELIMITERS = '~#%!@;,`\'"&=:_/|';
-	/** The directives that we read. */
-	const DIRECTIVES = array( 'rewritecond', 'rewriterule', 'setenvif', 'setenvifnocase', 'browsermatch', 'browsermatchnocase', 'deny', 'require' );
 	/** The two forms of the user agent in a RewriteCond (lower case). */
 	const USER_AGENT_VARIABLES = array( '%{http_user_agent}', '%{http:user-agent}' );
-	/** A RewriteCond test that is no regex: a comparison, a file test or an expression. */
-	const NOT_A_REGEX = '/^(?:[<>]|-[a-zA-Z]$|-(?:eq|ne|lt|le|gt|ge|strmatch|strcmatch|fnmatch|ipmatch)(?:\s|$)|expr(?:\s|$))/';
-	/** The text after a plugin name in a marker that is not part of the name. */
-	const MARKER_NOTE = '/\s+-\s+Do not modify or remove this line$/';
+	/** A RewriteRule pattern that matches every page: ".*", "^.*$", "(.*)", ".?", "." ("^" and "$" are tested apart). */
+	const EVERY_PAGE = '/^\^?\(?\.[*+?]?\)?\$?$/';
+	/** Flags of a rule that stop it from letting a bot pass: it redirects, chains or skips. */
+	const NOT_PASSING_FLAGS = '/^(?:r|redirect|c|chain|s|skip)(?:=|$)/';
 
 	/**
 	 * The folder of WordPress, with a slash at the end.
@@ -70,23 +68,17 @@ class ServerRules {
 	 */
 	private $abspath;
 	/**
-	 * Whether the last find() stopped before the end or did not read the file.
+	 * Reads the lines.
 	 *
-	 * @var bool
+	 * @var HtaccessReader
 	 */
-	private $incomplete = false;
+	private $reader;
 	/**
-	 * The patterns that the last find() tested.
+	 * Tests the patterns, for the last find().
 	 *
-	 * @var int
+	 * @var PatternMatcher
 	 */
-	private $tested = 0;
-	/**
-	 * Start time of the last find().
-	 *
-	 * @var float
-	 */
-	private $started = 0.0;
+	private $matcher;
 
 	/**
 	 * Constructor.
@@ -95,6 +87,8 @@ class ServerRules {
 	 */
 	public function __construct( string $abspath = '' ) {
 		$this->abspath = '' === $abspath ? ABSPATH : $abspath;
+		$this->reader  = new HtaccessReader();
+		$this->matcher = new PatternMatcher();
 	}
 
 	/**
@@ -145,29 +139,27 @@ class ServerRules {
 	 *                 of the BEGIN marker around it, or ''). In the order of the lines.
 	 */
 	public function find( string $content ): array {
-		$this->incomplete = false;
-		$this->tested     = 0;
-		$this->started    = microtime( true );
+		$this->matcher = new PatternMatcher();
 		if ( strlen( $content ) > self::MAX_BYTES ) {
-			$this->incomplete = true;
+			$this->matcher->mark_incomplete();
 			return array();
 		}
-		$old = $this->set_pcre_limits();
+		$old = $this->matcher->set_limits();
 		try {
 			return $this->scan( $content );
 		} finally {
-			$this->restore_pcre_limits( $old );
+			$this->matcher->restore_limits( $old );
 		}
 	}
 
 	/**
-	 * Whether the last find() could have missed rules: the file was too large, or the limits
-	 * of patterns and time stopped the test before the end.
+	 * Whether the last find() could have missed rules: the file was too large, the limits of
+	 * patterns and time stopped the test before the end, or a negated pattern could not be tested.
 	 *
 	 * @return bool
 	 */
 	public function incomplete(): bool {
-		return $this->incomplete;
+		return $this->matcher->incomplete();
 	}
 
 	/**
@@ -182,36 +174,35 @@ class ServerRules {
 	}
 
 	/**
-	 * Reads the lines and gives the findings. Protected, so a test can make it throw.
+	 * Reads the statements and gives the findings. Protected, so a test can make it throw.
 	 *
 	 * @param string $content Text of the file.
 	 * @return array[] As find().
 	 */
 	protected function scan( string $content ): array {
-		$found     = array();
-		$pending   = array();
-		$sets      = array();
-		$refusals  = array();
-		$statements = $this->statements( $content );
-		foreach ( $statements as $s ) {
+		$found    = array();
+		$pending  = array();
+		$passed   = array();
+		$sets     = array();
+		$refusals = array();
+		foreach ( $this->reader->statements( $content ) as $s ) {
+			if ( ! $s['rewrite'] && in_array( $s['name'], array( 'rewritecond', 'rewriterule' ), true ) ) {
+				continue;
+			}
 			switch ( $s['name'] ) {
 				case 'rewritecond':
-					$condition = $this->condition( $s );
-					if ( null !== $condition ) {
-						$pending[] = $condition;
-					}
+					$pending[] = $this->condition( $s );
 					break;
 				case 'rewriterule':
-					if ( $pending && $this->rule_refuses( $s['args'] ) ) {
-						foreach ( $pending as $condition ) {
-							$found[] = $this->finding( $condition, $this->condition_bots( $condition['pattern'], $condition['nocase'] ) );
-						}
-					}
-					$pending = array();
+					list( $new, $passed ) = $this->apply_rule( $s['args'], $pending, $passed );
+					$found                = array_merge( $found, $new );
+					$pending              = array();
 					break;
 				case 'deny':
 				case 'require':
 					$refusals = array_merge( $refusals, $this->refused_variables( $s ) );
+					break;
+				case 'rewriteengine':
 					break;
 				default:
 					$set = $this->variable_set( $s );
@@ -220,12 +211,7 @@ class ServerRules {
 					}
 			}
 		}
-		foreach ( $sets as $set ) {
-			if ( array_intersect( $set['vars'], $refusals ) ) {
-				$found[] = $this->finding( $set, $this->regex_bots( $set['pattern'], $set['nocase'] ) );
-			}
-		}
-		$found = array_values( array_filter( $found ) );
+		$found = array_merge( $found, $this->variable_findings( $sets, $refusals ) );
 		usort(
 			$found,
 			function ( $a, $b ) {
@@ -235,201 +221,127 @@ class ServerRules {
 		return $found;
 	}
 
-	// The lines.
-
-	/**
-	 * The lines that matter, with markers and continuations resolved.
-	 *
-	 * @param string $content Text of the file.
-	 * @return array[] Each: line, by, name (lower case), args (words), text.
-	 */
-	private function statements( string $content ): array {
-		$out   = array();
-		$stack = array();
-		foreach ( $this->logical_lines( $content ) as $entry ) {
-			list( $number, $text ) = $entry;
-			$text                  = trim( $text, " \t" );
-			if ( '#' === substr( $text, 0, 1 ) ) {
-				$stack = $this->marker( $text, $stack );
-				continue;
-			}
-			$parts = preg_split( '/[ \t]+/', $text, 2 );
-			$name  = strtolower( (string) $parts[0] );
-			if ( strlen( $text ) > self::MAX_LINE || ! in_array( $name, self::DIRECTIVES, true ) ) {
-				continue;
-			}
-			$out[] = array(
-				'line' => $number,
-				'by'   => $stack ? end( $stack ) : '',
-				'name' => $name,
-				'args' => $this->words( $parts[1] ?? '' ),
-				'text' => $text,
-			);
-		}
-		return $out;
-	}
-
-	/**
-	 * Joins the lines that end in a backslash, as Apache does. The next line loses its leading blanks.
-	 *
-	 * @param string $content Text of the file.
-	 * @return array[] Each: number of the first line, text.
-	 */
-	private function logical_lines( string $content ): array {
-		$lines = explode( "\n", $content );
-		$count = count( $lines );
-		$out   = array();
-		for ( $i = 0; $i < $count; $i++ ) {
-			$number = $i + 1;
-			$parts  = array( rtrim( $lines[ $i ], "\r" ) );
-			while ( $i + 1 < $count && $this->continues( end( $parts ) ) ) {
-				$parts[ count( $parts ) - 1 ] = substr( end( $parts ), 0, -1 );
-				$parts[]                      = ltrim( rtrim( $lines[ ++$i ], "\r" ), " \t" );
-			}
-			$out[] = array( $number, implode( '', $parts ) );
-		}
-		return $out;
-	}
-
-	/**
-	 * A line goes on when it ends in one backslash that is no part of a pair.
-	 *
-	 * @param string $line A line.
-	 * @return bool
-	 */
-	private function continues( string $line ): bool {
-		$length = strlen( $line );
-		return $length >= 2 && '\\' === $line[ $length - 1 ] && '\\' !== $line[ $length - 2 ];
-	}
-
-	/**
-	 * Follows "# BEGIN name" and "# END name".
-	 *
-	 * @param string   $comment A comment line.
-	 * @param string[] $stack   The names that are open.
-	 * @return string[] The names that are open now.
-	 */
-	private function marker( string $comment, array $stack ): array {
-		if ( 1 !== preg_match( '/^#\s*(BEGIN|END)\s+(.+)$/', $comment, $m ) ) {
-			return $stack;
-		}
-		$name = $this->cut( trim( (string) preg_replace( self::MARKER_NOTE, '', trim( $m[2] ) ) ), 100 );
-		if ( 'BEGIN' === $m[1] ) {
-			$stack[] = $name;
-			return $stack;
-		}
-		$at = array_search( $name, array_reverse( $stack, true ), true );
-		return false === $at ? $stack : array_slice( $stack, 0, (int) $at );
-	}
-
-	/**
-	 * The words of a line, with the quotes of Apache: a word in " or ' can hold blanks, and a
-	 * backslash before the quote gives the quote. Outside of quotes a backslash and the next
-	 * character stay in the word, so "\ " does not end it. Other backslash pairs stay as they are
-	 * (PCRE reads them).
-	 *
-	 * @param string $text The text after the directive.
-	 * @return string[]
-	 */
-	private function words( string $text ): array {
-		$words  = array();
-		$length = strlen( $text );
-		$i      = 0;
-		$count  = 0;
-		while ( $i < $length && $count < self::MAX_WORDS ) {
-			if ( ' ' === $text[ $i ] || "\t" === $text[ $i ] ) {
-				++$i;
-				continue;
-			}
-			$quote = $text[ $i ];
-			if ( '"' === $quote || "'" === $quote ) {
-				++$i;
-				$words[] = $this->quoted_word( $text, $i, $quote );
-			} else {
-				$words[] = $this->plain_word( $text, $i );
-			}
-			++$count;
-		}
-		return $words;
-	}
-
-	/**
-	 * A word in quotes. $i starts after the opening quote and ends after the closing one.
-	 *
-	 * @param string $text  The text.
-	 * @param int    $i     Position, changed.
-	 * @param string $quote The quote character.
-	 * @return string
-	 */
-	private function quoted_word( string $text, int &$i, string $quote ): string {
-		$length = strlen( $text );
-		$word   = '';
-		while ( $i < $length && $text[ $i ] !== $quote ) {
-			if ( '\\' === $text[ $i ] && $i + 1 < $length ) {
-				$word .= $text[ $i + 1 ] === $quote ? $quote : '\\' . $text[ $i + 1 ];
-				$i    += 2;
-				continue;
-			}
-			$word .= $text[ $i++ ];
-		}
-		++$i;
-		return $word;
-	}
-
-	/**
-	 * A word without quotes. $i ends at the blank after it.
-	 *
-	 * @param string $text The text.
-	 * @param int    $i    Position, changed.
-	 * @return string
-	 */
-	private function plain_word( string $text, int &$i ): string {
-		$length = strlen( $text );
-		$word   = '';
-		while ( $i < $length && ' ' !== $text[ $i ] && "\t" !== $text[ $i ] ) {
-			if ( '\\' === $text[ $i ] && $i + 1 < $length ) {
-				$word .= $text[ $i ] . $text[ $i + 1 ];
-				$i    += 2;
-				continue;
-			}
-			$word .= $text[ $i++ ];
-		}
-		return $word;
-	}
-
 	// The rewrite rules.
 
 	/**
-	 * A RewriteCond on the user agent that is not negated.
+	 * A RewriteCond.
 	 *
 	 * @param array $s A statement.
-	 * @return array|null Pending condition, or null.
+	 * @return array Line, by, text, kind ('ua' or 'other'), negated, pattern, nocase, or (joined with the next by [OR]).
 	 */
-	private function condition( array $s ): ?array {
-		$args = $s['args'];
-		if ( count( $args ) < 2 || ! in_array( strtolower( $args[0] ), self::USER_AGENT_VARIABLES, true ) || '!' === substr( $args[1], 0, 1 ) ) {
-			return null;
-		}
+	private function condition( array $s ): array {
+		$args   = $s['args'];
+		$flags  = $this->reader->flags( $args[2] ?? '' );
+		$is_ua  = in_array( strtolower( $args[0] ?? '' ), self::USER_AGENT_VARIABLES, true ) && isset( $args[1] );
+		$negate = $is_ua && '!' === substr( $args[1], 0, 1 );
 		return array(
 			'line'    => $s['line'],
 			'by'      => $s['by'],
 			'text'    => $s['text'],
-			'pattern' => $args[1],
-			'nocase'  => in_array( 'nc', $this->flags( $args[2] ?? '' ), true ) || in_array( 'nocase', $this->flags( $args[2] ?? '' ), true ),
+			'kind'    => $is_ua ? 'ua' : 'other',
+			'negated' => $negate,
+			'pattern' => $is_ua ? substr( $args[1], $negate ? 1 : 0 ) : '',
+			'nocase'  => (bool) array_intersect( $flags, array( 'nc', 'nocase' ) ),
+			'or'      => (bool) array_intersect( $flags, array( 'or', 'ornext' ) ),
+			'tested'  => null,
 		);
 	}
 
 	/**
-	 * The flags of a rule or a condition: the last word, in [ ], lower case.
+	 * What a RewriteRule does with the conditions before it.
 	 *
-	 * @param string $word The word.
-	 * @return string[] For example 'f', 'l', 'r=404'.
+	 * @param string[] $args    The words of the rule.
+	 * @param array[]  $pending The conditions of the rule.
+	 * @param string[] $passed  The bots that earlier rules let pass.
+	 * @return array array( findings, passed bots )
 	 */
-	private function flags( string $word ): array {
-		if ( 1 !== preg_match( '/^\[(.*)\]$/s', $word, $m ) ) {
+	private function apply_rule( array $args, array $pending, array $passed ): array {
+		if ( ! $pending || ! in_array( 'ua', array_column( $pending, 'kind' ), true ) ) {
+			return array( array(), $passed );
+		}
+		if ( $this->rule_refuses( $args ) ) {
+			return array( $this->refusals( $this->tested( $pending ), $passed ), $passed );
+		}
+		if ( $this->lets_pass( $args ) ) {
+			$bots   = $this->rule_bots( $this->tested( $pending ), false );
+			$passed = array_values( array_unique( array_merge( $passed, $bots ) ) );
+		}
+		return array( array(), $passed );
+	}
+
+	/**
+	 * The findings of a rule that refuses: each positive user agent condition, with the bots that
+	 * the whole rule can refuse and that no earlier rule lets pass.
+	 *
+	 * @param array[]  $pending The conditions, tested.
+	 * @param string[] $passed  The bots that earlier rules let pass.
+	 * @return array[]
+	 */
+	private function refusals( array $pending, array $passed ): array {
+		$allowed = array_diff( $this->rule_bots( $pending, true ), $passed );
+		$found   = array();
+		foreach ( $pending as $c ) {
+			if ( 'ua' === $c['kind'] && ! $c['negated'] && null !== $c['tested'] ) {
+				$found[] = $this->finding( $c, array_values( array_intersect( $c['tested'], $allowed ) ) );
+			}
+		}
+		return array_values( array_filter( $found ) );
+	}
+
+	/**
+	 * Adds the bots that each pattern of a user agent condition matches.
+	 *
+	 * @param array[] $pending The conditions.
+	 * @return array[]
+	 */
+	private function tested( array $pending ): array {
+		foreach ( $pending as $i => $c ) {
+			if ( 'ua' === $c['kind'] ) {
+				$pending[ $i ]['tested'] = $this->matcher->condition( $c['pattern'], $c['nocase'] );
+			}
+		}
+		return $pending;
+	}
+
+	/**
+	 * The bots for which every group of conditions can be true. Conditions joined with [OR] are one group.
+	 *
+	 * @param array[] $pending The conditions, tested.
+	 * @param bool    $lenient True: a condition that we cannot judge can be true (to find a refusal).
+	 *                         False: it is not true (to find a pass).
+	 * @return string[] Bot ids in catalog order.
+	 */
+	private function rule_bots( array $pending, bool $lenient ): array {
+		$bots  = array_keys( Catalog::USER_AGENTS );
+		$group = array();
+		foreach ( $pending as $c ) {
+			$group = array_merge( $group, $this->condition_bots( $c, $lenient ) );
+			if ( ! $c['or'] ) {
+				$bots  = array_intersect( $bots, $group );
+				$group = array();
+			}
+		}
+		return array_values( $group ? array_intersect( $bots, $group ) : $bots );
+	}
+
+	/**
+	 * The bots for which one condition can be true.
+	 *
+	 * @param array $c       A tested condition.
+	 * @param bool  $lenient See rule_bots().
+	 * @return string[]
+	 */
+	private function condition_bots( array $c, bool $lenient ): array {
+		$all    = array_keys( Catalog::USER_AGENTS );
+		$tested = $c['tested'];
+		if ( 'ua' === $c['kind'] && null !== $tested ) {
+			return $c['negated'] ? array_diff( $all, $tested ) : $tested;
+		}
+		if ( $c['negated'] ) {
+			$this->matcher->mark_incomplete();
 			return array();
 		}
-		return array_map( 'trim', explode( ',', strtolower( $m[1] ) ) );
+		return $lenient ? $all : array();
 	}
 
 	/**
@@ -439,21 +351,39 @@ class ServerRules {
 	 * @return bool
 	 */
 	private function rule_refuses( array $args ): bool {
-		foreach ( $this->flags( $args[2] ?? '' ) as $flag ) {
-			if ( in_array( $flag, array( 'f', 'forbidden', 'g', 'gone' ), true ) ) {
-				return true;
-			}
-			if ( 1 === preg_match( '/^(?:r|redirect)\s*=\s*(4\d\d)$/', $flag ) ) {
+		foreach ( $this->reader->flags( $args[2] ?? '' ) as $flag ) {
+			if ( in_array( $flag, array( 'f', 'forbidden', 'g', 'gone' ), true ) || 1 === preg_match( '/^(?:r|redirect)\s*=\s*4\d\d$/', $flag ) ) {
 				return true;
 			}
 		}
 		return false;
 	}
 
+	/**
+	 * Whether a RewriteRule lets the bots that its conditions name pass: a pattern for every page,
+	 * the target "-", [L] or [END], and no redirect, chain or skip.
+	 *
+	 * @param string[] $args The words of the rule.
+	 * @return bool
+	 */
+	private function lets_pass( array $args ): bool {
+		$pattern = $args[0] ?? 'x';
+		if ( '-' !== ( $args[1] ?? '' ) || ! ( in_array( $pattern, array( '^', '$' ), true ) || 1 === preg_match( self::EVERY_PAGE, $pattern ) ) ) {
+			return false;
+		}
+		$flags = $this->reader->flags( $args[2] ?? '' );
+		foreach ( $flags as $flag ) {
+			if ( 1 === preg_match( self::NOT_PASSING_FLAGS, $flag ) ) {
+				return false;
+			}
+		}
+		return (bool) array_intersect( $flags, array( 'l', 'last', 'end' ) );
+	}
+
 	// The environment variables.
 
 	/**
-	 * The variables that a SetEnvIf or a BrowserMatch on the user agent sets.
+	 * The variables that a SetEnvIf or a BrowserMatch on the user agent sets or removes.
 	 *
 	 * @param array $s A statement.
 	 * @return array|null The set, or null.
@@ -470,13 +400,21 @@ class ServerRules {
 		} else {
 			return null;
 		}
-		$vars = array();
+		$vars   = array();
+		$unsets = array();
 		foreach ( $names as $name ) {
-			if ( '' !== $name && '!' !== $name[0] ) {
-				$vars[] = strtolower( explode( '=', $name, 2 )[0] );
+			if ( '' === $name ) {
+				continue;
+			}
+			$is_unset = '!' === $name[0];
+			$base     = strtolower( explode( '=', $is_unset ? substr( $name, 1 ) : $name, 2 )[0] );
+			if ( $is_unset ) {
+				$unsets[] = $base;
+			} else {
+				$vars[] = $base;
 			}
 		}
-		if ( ! $vars || '' === $pattern ) {
+		if ( ( ! $vars && ! $unsets ) || '' === $pattern ) {
 			return null;
 		}
 		return array(
@@ -486,7 +424,37 @@ class ServerRules {
 			'pattern' => $pattern,
 			'nocase'  => $nocase,
 			'vars'    => $vars,
+			'unsets'  => $unsets,
 		);
+	}
+
+	/**
+	 * The findings for the variables that the file refuses: the bots of the pattern, minus the bots
+	 * that a later line removes from the variable. A removal that we cannot test takes all bots away.
+	 *
+	 * @param array[]  $sets     Results of variable_set(), in the order of the file.
+	 * @param string[] $refusals The variables that the file refuses.
+	 * @return array[]
+	 */
+	private function variable_findings( array $sets, array $refusals ): array {
+		$found = array();
+		foreach ( $sets as $i => $set ) {
+			$live = array_intersect( $set['vars'], $refusals );
+			$bots = $live ? $this->matcher->regex( $set['pattern'], $set['nocase'] ) : null;
+			foreach ( array_slice( $sets, $i + 1 ) as $later ) {
+				if ( $bots && array_intersect( $later['unsets'], $live ) ) {
+					$removed = $this->matcher->regex( $later['pattern'], $later['nocase'] );
+					$bots    = null === $removed ? null : array_values( array_diff( $bots, $removed ) );
+					if ( null === $removed ) {
+						$this->matcher->mark_incomplete();
+					}
+				}
+			}
+			if ( $bots ) {
+				$found[] = $this->finding( $set, $bots );
+			}
+		}
+		return $found;
 	}
 
 	/**
@@ -512,12 +480,10 @@ class ServerRules {
 		return $out;
 	}
 
-	// The patterns.
-
 	/**
-	 * One finding, or an empty array when no bot matches.
+	 * One finding, or an empty array when no bot is left.
 	 *
-	 * @param array    $source A pending condition or a set.
+	 * @param array    $source A condition or a set.
 	 * @param string[] $bots   Bot ids.
 	 * @return array
 	 */
@@ -527,95 +493,10 @@ class ServerRules {
 		}
 		return array(
 			'line' => $source['line'],
-			'text' => $this->cut( $source['text'], self::MAX_TEXT ),
+			'text' => $this->reader->cut( $source['text'], self::MAX_TEXT ),
 			'bots' => $bots,
 			'by'   => $source['by'],
 		);
-	}
-
-	/**
-	 * The bots that a RewriteCond pattern matches.
-	 *
-	 * @param string $pattern The pattern.
-	 * @param bool   $nocase  With [NC].
-	 * @return string[] Bot ids in catalog order.
-	 */
-	private function condition_bots( string $pattern, bool $nocase ): array {
-		if ( '=' === substr( $pattern, 0, 1 ) ) {
-			$text = substr( $pattern, 1 );
-			return $this->bots_where(
-				function ( $user_agent ) use ( $text, $nocase ) {
-					return ( $nocase ? 0 === strcasecmp( $user_agent, $text ) : $user_agent === $text ) ? 1 : 0;
-				}
-			);
-		}
-		return 1 === preg_match( self::NOT_A_REGEX, $pattern ) ? array() : $this->regex_bots( $pattern, $nocase );
-	}
-
-	/**
-	 * The bots that a regular expression of Apache matches. A pattern that PCRE cannot compile or
-	 * cannot finish within the limits gives no bot.
-	 *
-	 * @param string $pattern The pattern, without delimiters.
-	 * @param bool   $nocase  Without regard to case.
-	 * @return string[] Bot ids in catalog order.
-	 */
-	private function regex_bots( string $pattern, bool $nocase ): array {
-		$delimiter = $this->delimiter( $pattern );
-		if ( '' === $pattern || '' === $delimiter ) {
-			return array();
-		}
-		$regex = $delimiter . $pattern . $delimiter . ( $nocase ? 'i' : '' );
-		return $this->bots_where(
-			function ( $user_agent ) use ( $regex ) {
-				// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- a pattern that does not compile gives false, and is skipped.
-				return @preg_match( $regex, $user_agent );
-			}
-		);
-	}
-
-	/**
-	 * The first delimiter that is not in the pattern.
-	 *
-	 * @param string $pattern The pattern.
-	 * @return string The character, or '' when none fits (or the pattern holds a NUL byte).
-	 */
-	private function delimiter( string $pattern ): string {
-		if ( false !== strpos( $pattern, "\0" ) ) {
-			return '';
-		}
-		foreach ( str_split( self::DELIMITERS ) as $char ) {
-			if ( false === strpos( $pattern, $char ) ) {
-				return $char;
-			}
-		}
-		return '';
-	}
-
-	/**
-	 * The bots whose user agent text a test accepts. A test that gives false (an error of PCRE)
-	 * stops the pattern: no bot. The limits of patterns and time are checked here.
-	 *
-	 * @param callable $test Gets the user agent text. Gives 1 or 0, or false for an error.
-	 * @return string[]
-	 */
-	private function bots_where( callable $test ): array {
-		if ( $this->tested >= self::MAX_PATTERNS || microtime( true ) - $this->started > self::MAX_SECONDS ) {
-			$this->incomplete = true;
-			return array();
-		}
-		++$this->tested;
-		$bots = array();
-		foreach ( Catalog::USER_AGENTS as $id => $user_agent ) {
-			$result = $test( $user_agent );
-			if ( false === $result ) {
-				return array();
-			}
-			if ( $result ) {
-				$bots[] = $id;
-			}
-		}
-		return $bots;
 	}
 
 	// The folders.
@@ -651,58 +532,5 @@ class ServerRules {
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- only the path is needed, and wp_parse_url() is not needed for that.
 		$path = is_string( $url ) ? parse_url( $url, PHP_URL_PATH ) : null;
 		return is_string( $path ) ? rtrim( $path, '/' ) : '';
-	}
-
-	/**
-	 * Cuts a text at a length, not inside a UTF-8 character. A text that is not UTF-8 stays raw.
-	 *
-	 * @param string $text A text.
-	 * @param int    $max  The most bytes.
-	 * @return string The text, or its start and '...'.
-	 */
-	private function cut( string $text, int $max ): string {
-		if ( strlen( $text ) <= $max ) {
-			return $text;
-		}
-		$back = 0;
-		while ( $back < 3 && $max > 0 && 0x80 === ( ord( $text[ $max ] ) & 0xC0 ) ) {
-			--$max;
-			++$back;
-		}
-		return substr( $text, 0, $max ) . '...';
-	}
-
-	// The limits of PCRE.
-
-	/**
-	 * Sets a small backtrack limit and switches the JIT off.
-	 *
-	 * @return array The old values, for restore_pcre_limits().
-	 */
-	private function set_pcre_limits(): array {
-		$old = array(
-			'pcre.backtrack_limit' => ini_get( 'pcre.backtrack_limit' ),
-			'pcre.jit'             => ini_get( 'pcre.jit' ),
-		);
-		// phpcs:disable WordPress.PHP.IniSet.Risky,WordPress.PHP.NoSilencedErrors.Discouraged -- only for the test of the patterns, restored in restore_pcre_limits(). A host can forbid it: then the limits of patterns and time still apply.
-		@ini_set( 'pcre.backtrack_limit', (string) self::BACKTRACK_LIMIT );
-		@ini_set( 'pcre.jit', '0' );
-		// phpcs:enable
-		return $old;
-	}
-
-	/**
-	 * Puts the old values back.
-	 *
-	 * @param array $old Result of set_pcre_limits().
-	 */
-	private function restore_pcre_limits( array $old ): void {
-		// phpcs:disable WordPress.PHP.IniSet.Risky,WordPress.PHP.NoSilencedErrors.Discouraged -- the values that we changed.
-		foreach ( $old as $name => $value ) {
-			if ( false !== $value ) {
-				@ini_set( $name, $value );
-			}
-		}
-		// phpcs:enable
 	}
 }
