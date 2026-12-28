@@ -190,7 +190,7 @@ class FixStepsTest extends TestCase {
 		$this->assertStringContainsString( 'only if every visit comes through Cloudflare', $cloudflare[1] );
 		$this->assertStringEndsWith( 'If you do not know, ask your host.', $cloudflare[1] );
 		$this->assertStringEndsWith( 'If you do not know, ask your host.', FixSteps::address( 'wordfence', 'cloudflare' )[1] );
-		$this->assertSame( 'Click Save settings.', $cloudflare[2] );
+		$this->assertSame( 'Click Save settings, also if the right choice is already selected. The firewall of AIOS can still use the old one.', $cloudflare[2] );
 		foreach ( array( 'server', 'loopback' ) as $kind ) {
 			$this->assertStringContainsString( 'Ask your host', FixSteps::address( self::AIOS, $kind )[1] );
 			$this->assertStringNotContainsString( 'HTTP_CF', implode( ' ', FixSteps::address( self::AIOS, $kind ) ) );

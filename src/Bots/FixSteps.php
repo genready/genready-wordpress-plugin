@@ -95,7 +95,8 @@ final class FixSteps {
 		return array(
 			__( 'Open AIOS, Settings, and click the tab Advanced settings.', 'genready' ),
 			$is_cloudflare ? __( 'At "IP address detection settings", choose "HTTP_CF_CONNECTING_IP".', 'genready' ) . ' ' . $warning : __( 'Find "IP address detection settings".', 'genready' ) . ' ' . $ask,
-			__( 'Click Save settings.', 'genready' ),
+			// Its page shows the option of WordPress, but its firewall reads its own file. Only a save writes both (seen with 5.5.1).
+			__( 'Click Save settings, also if the right choice is already selected. The firewall of AIOS can still use the old one.', 'genready' ),
 		);
 	}
 
