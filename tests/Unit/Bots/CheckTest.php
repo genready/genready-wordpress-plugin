@@ -351,6 +351,24 @@ class CheckTest extends TestCase {
 		$this->assertNull( $result['mode'] );
 	}
 
+	/** @dataProvider broken_starts */
+	public function test_a_late_start_with_a_broken_recorder_file_is_no_error( string $code ): void {
+		$copy = $this->content . '/genready';
+		mkdir( $copy . '/src/Bots', 0755, true );
+		copy( dirname( __DIR__, 3 ) . '/genready.php', $copy . '/genready.php' );
+		copy( dirname( __DIR__, 3 ) . '/src/Plugin.php', $copy . '/src/Plugin.php' );
+		file_put_contents( $copy . '/src/Bots/start.php', $code );
+		$result = $this->load_plugin( array( 'options' => array( Check::OPTION => '1' ), 'plugin' => $copy . '/genready.php' ) );
+		$this->assertSame( array( null, false ), array( $result['mode'], $result['global'] ) );
+	}
+
+	public function broken_starts(): array {
+		return array(
+			'parse error' => array( '<?php if (' ),
+			'exception'   => array( '<?php throw new RuntimeException( "no" );' ),
+		);
+	}
+
 	public function test_the_hooks_of_genready_bring_the_file_back_and_remove_it(): void {
 		$on     = array( 'options' => array( Check::OPTION => '1' ), 'mu_dir' => $this->mu_dir() );
 		$result = $this->load_plugin( $on );

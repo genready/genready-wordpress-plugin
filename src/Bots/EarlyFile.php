@@ -12,8 +12,13 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Writes, checks and removes that one file. A bad file there breaks the site, and the owner
  * cannot turn it off in the list of plugins. So:
- * - The file holds one condition and one include. It does nothing when the plugin is not
- *   active or its folder is gone.
+ * - The file holds one condition and one include. It does nothing when the check is off, the
+ *   plugin is not active, its folder is gone, or the site is a network. So a file that we could
+ *   not delete does no harm.
+ * - It catches each error of the include, a parse error too. The recovery mode of WordPress
+ *   cannot help here: it starts after the must-use files.
+ * - It reads the option (Check::OPTION) from the autoloaded ones. They are in memory, and
+ *   get_option() makes a query on each visit when the option does not exist.
  * - It gets its name only after its content was checked, so no visitor loads half a file.
  * - A file without our mark, and a symbolic link, belong to somebody else ("foreign").
  *   They are never changed and never deleted.
@@ -41,9 +46,20 @@ class EarlyFile {
 
 defined( 'ABSPATH' ) || exit;
 
-if ( ! defined( 'GENREADY_BOTS_STARTED' ) && in_array( {plugin}, (array) get_option( 'active_plugins', array() ), true ) && is_readable( WP_PLUGIN_DIR . {start} ) ) {
+if ( ! defined( 'GENREADY_BOTS_STARTED' )
+	&& ! is_multisite()
+	&& '1' === ( wp_load_alloptions()['genready_bots_on'] ?? '' )
+	&& in_array( {plugin}, (array) get_option( 'active_plugins', array() ), true )
+	&& is_readable( WP_PLUGIN_DIR . {start} )
+) {
 	$genready_bots_mode = 'early';
-	include WP_PLUGIN_DIR . {start};
+	try {
+		include WP_PLUGIN_DIR . {start};
+	} catch ( \Throwable $genready_bots_error ) {
+		// The plugin is broken, for example after half an update. The site works, only the counts stop.
+		unset( $genready_bots_error );
+	}
+	unset( $genready_bots_mode );
 }
 
 PHP;
@@ -130,7 +146,7 @@ PHP;
 
 	/**
 	 * Delete the file when it carries our mark. This works also when the site forbids file
-	 * changes: the file is ours, and it must not stay after "Turn off".
+	 * changes: the file is ours, and it has no use after "Turn off".
 	 *
 	 * @return bool True when no file is there after it.
 	 */

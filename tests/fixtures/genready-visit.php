@@ -112,7 +112,7 @@ file_put_contents(
 			'mode'    => defined( 'GENREADY_BOTS_STARTED' ) ? GENREADY_BOTS_STARTED : null,
 			'hooks'   => $hooks,
 			'queries' => $queries,
-			'global'  => isset( $genready_bots_mode ),
+			'global'  => isset( $genready_bots_mode ) || isset( $genready_bots_error ),
 			'after'   => $after,
 		)
 	)

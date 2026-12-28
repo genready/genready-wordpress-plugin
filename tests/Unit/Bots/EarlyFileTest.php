@@ -2,6 +2,7 @@
 namespace GenReady\Tests\Unit\Bots;
 
 use Brain\Monkey;
+use GenReady\Bots\Check;
 use GenReady\Bots\EarlyFile;
 use GenReady\Tests\Unit\TempFilesystem;
 use PHPUnit\Framework\TestCase;
@@ -26,9 +27,20 @@ class EarlyFileTest extends TestCase {
 
 defined( 'ABSPATH' ) || exit;
 
-if ( ! defined( 'GENREADY_BOTS_STARTED' ) && in_array( 'genready/genready.php', (array) get_option( 'active_plugins', array() ), true ) && is_readable( WP_PLUGIN_DIR . '/genready/src/Bots/start.php' ) ) {
+if ( ! defined( 'GENREADY_BOTS_STARTED' )
+	&& ! is_multisite()
+	&& '1' === ( wp_load_alloptions()['genready_bots_on'] ?? '' )
+	&& in_array( 'genready/genready.php', (array) get_option( 'active_plugins', array() ), true )
+	&& is_readable( WP_PLUGIN_DIR . '/genready/src/Bots/start.php' )
+) {
 	$genready_bots_mode = 'early';
-	include WP_PLUGIN_DIR . '/genready/src/Bots/start.php';
+	try {
+		include WP_PLUGIN_DIR . '/genready/src/Bots/start.php';
+	} catch ( \Throwable $genready_bots_error ) {
+		// The plugin is broken, for example after half an update. The site works, only the counts stop.
+		unset( $genready_bots_error );
+	}
+	unset( $genready_bots_mode );
 }
 
 PHP;
@@ -231,13 +243,13 @@ PHP;
 
 	public function test_the_file_starts_the_recorder_when_the_plugin_is_active(): void {
 		$this->add_plugin( 'genready' );
-		$this->assertSame( array( 'early', false ), $this->visit( 'genready/genready.php', array( 'a/a.php', 'genready/genready.php' ) ) );
+		$this->assertSame( 'early', $this->visit( 'genready/genready.php', array( 'a/a.php', 'genready/genready.php' ) ) );
 	}
 
 	/** @dataProvider folder_names */
 	public function test_a_renamed_plugin_folder_is_used( string $folder ): void {
 		$this->add_plugin( $folder );
-		$this->assertSame( array( 'early', false ), $this->visit( $folder . '/genready.php', array( $folder . '/genready.php' ) ) );
+		$this->assertSame( 'early', $this->visit( $folder . '/genready.php', array( $folder . '/genready.php' ) ) );
 		$this->assertSame( 'current', $this->early( $folder . '/genready.php' )->state() );
 		$this->assertSame( 'old', $this->early()->state() );
 	}
@@ -254,19 +266,19 @@ PHP;
 
 	public function test_the_file_does_nothing_without_the_plugin_folder(): void {
 		mkdir( $this->content . '/plugins' );
-		$this->assertSame( array( null, false ), $this->visit( 'genready/genready.php', array( 'genready/genready.php' ) ) );
+		$this->assertNull( $this->visit( 'genready/genready.php', array( 'genready/genready.php' ) ) );
 	}
 
 	public function test_the_file_does_nothing_when_an_update_has_removed_the_recorder(): void {
 		mkdir( $this->content . '/plugins/genready/src', 0755, true );
-		$this->assertSame( array( null, false ), $this->visit( 'genready/genready.php', array( 'genready/genready.php' ) ) );
+		$this->assertNull( $this->visit( 'genready/genready.php', array( 'genready/genready.php' ) ) );
 	}
 
 	public function test_the_file_does_nothing_when_the_recorder_cannot_be_read(): void {
 		$this->skip_for_root();
 		$this->add_plugin( 'genready' );
 		chmod( $this->content . '/plugins/genready/src/Bots/start.php', 0000 );
-		$this->assertSame( array( null, false ), $this->visit( 'genready/genready.php', array( 'genready/genready.php' ) ) );
+		$this->assertNull( $this->visit( 'genready/genready.php', array( 'genready/genready.php' ) ) );
 	}
 
 	/**
@@ -275,7 +287,7 @@ PHP;
 	 */
 	public function test_the_file_does_nothing_when_the_plugin_is_not_active( $active ): void {
 		$this->add_plugin( 'genready' );
-		$this->assertSame( array( null, false ), $this->visit( 'genready/genready.php', $active ) );
+		$this->assertNull( $this->visit( 'genready/genready.php', $active ) );
 	}
 
 	public function not_active(): array {
@@ -286,6 +298,43 @@ PHP;
 			'false'          => array( false ),
 			'null'           => array( null ),
 			'true in a list' => array( array( true, 0, array( 'genready/genready.php' ) ) ),
+		);
+	}
+
+	/** @dataProvider off */
+	public function test_a_file_that_stays_does_nothing_when_the_check_is_off( array $options ): void {
+		// "Turn off" and the uninstall cannot always delete the file.
+		$this->add_plugin( 'genready' );
+		$this->assertNull( $this->visit( 'genready/genready.php', array( 'genready/genready.php' ), $options ) );
+	}
+
+	public function off(): array {
+		return array(
+			'no option'   => array( array() ),
+			'other value' => array( array( Check::OPTION => '0' ) ),
+		);
+	}
+
+	public function test_the_file_does_nothing_on_a_network(): void {
+		$this->add_plugin( 'genready' );
+		$this->assertNull( $this->visit( 'genready/genready.php', array( 'genready/genready.php' ), array( Check::OPTION => '1' ), true ) );
+	}
+
+	/** @dataProvider broken_starts */
+	public function test_a_broken_recorder_file_costs_only_the_counts( string $code ): void {
+		$this->add_plugin( 'genready' );
+		file_put_contents( $this->content . '/plugins/genready/src/Bots/start.php', $code );
+		$this->assertNull( $this->visit( 'genready/genready.php', array( 'genready/genready.php' ) ) );
+	}
+
+	public function broken_starts(): array {
+		$real = file_get_contents( dirname( __DIR__, 3 ) . '/src/Bots/start.php' );
+		return array(
+			'parse error'      => array( '<?php if (' ),
+			'half of the file' => array( substr( $real, 0, (int) ( strlen( $real ) / 2 ) ) ),
+			'empty'            => array( '' ),
+			'exception'        => array( '<?php throw new RuntimeException( "no" );' ),
+			'error'            => array( '<?php genready_no_such_function();' ),
 		);
 	}
 
@@ -308,16 +357,21 @@ PHP;
 	 *
 	 * @param string $plugin_file Plugin that the file starts.
 	 * @param mixed  $active      Value of the option active_plugins.
-	 * @return array GENREADY_BOTS_STARTED or null, and whether our variable stayed.
+	 * @param array  $options     The other autoloaded options.
+	 * @param bool   $multisite   Answer of is_multisite().
+	 * @return string|null GENREADY_BOTS_STARTED, or null when the recorder did not start.
 	 */
-	private function visit( string $plugin_file, $active ): array {
+	private function visit( string $plugin_file, $active, array $options = array( Check::OPTION => '1' ), bool $multisite = false ): ?string {
 		$this->assertTrue( $this->early( $plugin_file )->write() );
-		$out = $this->content . '/result.json';
+		$out      = $this->content . '/result.json';
+		$scenario = compact( 'active', 'options', 'multisite' );
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions -- the file must run in its own process.
-		exec( implode( ' ', array_map( 'escapeshellarg', array( PHP_BINARY, dirname( __DIR__, 2 ) . '/fixtures/mu-file-visit.php', $this->mu_file(), $this->content . '/plugins', serialize( $active ), $out ) ) ) . ' 2>&1', $lines, $code );
+		exec( implode( ' ', array_map( 'escapeshellarg', array( PHP_BINARY, dirname( __DIR__, 2 ) . '/fixtures/mu-file-visit.php', $this->mu_file(), $this->content . '/plugins', serialize( $scenario ), $out ) ) ) . ' 2>&1', $lines, $code );
 		$this->assertSame( array( '', 0 ), array( implode( "\n", $lines ), $code ) );
 		$this->assertFileExists( $out );
-		return array_values( json_decode( file_get_contents( $out ), true ) );
+		$result = json_decode( file_get_contents( $out ), true );
+		$this->assertSame( array( array(), 0 ), array( $result['left'], $result['queries'] ), 'No global variable stays, and no query runs.' );
+		return $result['started'];
 	}
 
 	private function skip_for_root(): void {

@@ -59,6 +59,11 @@ if ( ! defined( 'GENREADY_TESTING' ) && ! defined( 'GENREADY_UNINSTALLING' ) ) {
 	 */
 	if ( ! defined( 'GENREADY_BOTS_STARTED' ) && '1' === ( wp_load_alloptions()['genready_bots_on'] ?? '' ) && ! is_multisite() && is_readable( __DIR__ . '/src/Bots/start.php' ) ) {
 		$genready_bots_mode = 'late';
-		include __DIR__ . '/src/Bots/start.php';
+		try {
+			include __DIR__ . '/src/Bots/start.php';
+		} catch ( \Throwable $genready_bots_error ) {
+			unset( $genready_bots_error ); // A broken file, for example after half an update, costs only the counts.
+		}
+		unset( $genready_bots_mode );
 	}
 }
