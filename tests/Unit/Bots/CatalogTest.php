@@ -24,6 +24,11 @@ class CatalogTest extends TestCase {
 		$this->assertCount( 17, Catalog::BOTS );
 	}
 
+	public function test_the_user_agent_texts_equal_the_cases_of_typescript(): void {
+		$this->assertSame( $this->cases()['userAgents'], Catalog::USER_AGENTS );
+		$this->assertSame( array_keys( Catalog::BOTS ), array_keys( Catalog::USER_AGENTS ), 'The order matters.' );
+	}
+
 	public function test_match_bot_gives_the_result_of_typescript_for_every_user_agent_case(): void {
 		$cases = $this->cases();
 		foreach ( $cases['userAgents'] as $id => $user_agent ) {
