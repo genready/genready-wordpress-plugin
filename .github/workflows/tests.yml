@@ -42,3 +42,19 @@ jobs:
       - run: vendor/bin/phpunit
       - run: vendor/bin/phpcs
         if: matrix.php == '8.5'
+
+  # The same check as in release.yml, on the same zip. There it runs after the merge, which is too late for a repair.
+  plugin-check:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: Plugin Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bin/build-zip.sh "$RUNNER_TEMP/dist"
+      - uses: WordPress/plugin-check-action@10857da14b6c2246d15402b3e69f777edcf8c12e # v1.1.9
+        with:
+          build-dir: ${{ runner.temp }}/dist/genready
+          slug: genready
