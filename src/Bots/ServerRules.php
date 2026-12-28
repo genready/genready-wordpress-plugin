@@ -31,15 +31,18 @@ defined( 'ABSPATH' ) || exit;
  * A rule that lets bots pass (only conditions on the user agent, a pattern for every page, the
  * target "-", and [L] or [END]) takes those bots away from the rewrite rules after it. A SetEnvIf
  * that removes a variable ("!name") takes its bots away from the sets before it.
- * Apache does not run rewrite rules after "RewriteEngine Off" or in "<IfModule !mod_rewrite.c>":
- * those are not reported.
+ * A rule with only negated user agent conditions, no other condition, a pattern for every page and a
+ * refusal ("!Googlebot" and [F]) refuses all other bots: they are reported, with the line of each condition.
+ * With another kind of condition beside it, or for a part of the pages, it is silent.
+ * RewriteEngine is one setting of the whole file: the last line decides for all rewrite rules (Apache keeps
+ * the rules and the last line wins). Only a line outside of a block, or in an IfModule for mod_rewrite, counts.
+ * Rewrite rules in "<IfModule !mod_rewrite.c>" are not run, and are not reported.
  *
  * What it does not see (a missed rule is better than a false alarm for a cache plugin):
  * - a RewriteCond on %{ENV:name} that follows a SetEnvIf (the value of the variable would need a
  *   second test; the plugins that we know use "Deny from env" instead);
  * - "Require expr", "<If>" and "<RequireNone>" with a user agent test;
- * - a pattern with "!" in front, a RewriteCond test that is not a regex (< > -f -d -eq -strmatch
- *   expr), a rule of another file (an Include, or the .htaccess of a sub folder), the main server
+ * - a RewriteCond test that is not a regex (< > -f -d -eq -strmatch expr), a rule of another file (an Include, or the .htaccess of a sub folder), the main server
  *   configuration, and a firewall or a cache of the host.
  * - "=text" compares the whole text. No real user agent equals a short text, so it finds almost
  *   nothing, as Apache does.
@@ -47,7 +50,9 @@ defined( 'ABSPATH' ) || exit;
  * The lines are read by HtaccessReader and the patterns are tested by PatternMatcher (small backtrack
  * limit, no JIT, restored afterwards also when something throws). A file with 10,000 bad lines still
  * ends in a short time: after MAX_PATTERNS patterns or MAX_SECONDS the rest of the file is not
- * tested, what was found stays, and incomplete() gives true.
+ * tested, what was found stays, and incomplete() gives true. The time limit covers the whole find():
+ * the reader of the lines, the loop over the statements and the patterns. The loops keep their lists as
+ * maps of at most 17 bots and never copy a list that grows, so the time grows with the size of the file only.
  */
 class ServerRules {
 	/** The largest file that we read. */
@@ -56,7 +61,11 @@ class ServerRules {
 	const MAX_TEXT = 300;
 	/** The two forms of the user agent in a RewriteCond (lower case). */
 	const USER_AGENT_VARIABLES = array( '%{http_user_agent}', '%{http:user-agent}' );
-	/** A RewriteRule pattern that matches every page: ".*", "^.*$", "(.*)", ".?", "." ("^" and "$" are tested apart). */
+	/**
+	 * A RewriteRule pattern that matches every page: ".*", "^.*$", "(.*)", ".?" ("^" and "$" are tested apart).
+	 * The home page has an empty path in .htaccess, so "." and ".+" do not match it. They cover all pages but
+	 * one, which is close enough to say that a rule lets a bot pass (or refuses it), so they stay.
+	 */
 	const EVERY_PAGE = '/^\^?\(?\.[*+?]?\)?\$?$/';
 	/** Flags of a rule that stop it from letting a bot pass: it redirects, chains or skips. */
 	const NOT_PASSING_FLAGS = '/^(?:r|redirect|c|chain|s|skip)(?:=|$)/';
@@ -88,7 +97,16 @@ class ServerRules {
 	public function __construct( string $abspath = '' ) {
 		$this->abspath = '' === $abspath ? ABSPATH : $abspath;
 		$this->reader  = new HtaccessReader();
-		$this->matcher = new PatternMatcher();
+		$this->matcher = $this->new_matcher();
+	}
+
+	/**
+	 * The tester of the patterns for one find(). Protected, so a test can give a short time.
+	 *
+	 * @return PatternMatcher
+	 */
+	protected function new_matcher(): PatternMatcher {
+		return new PatternMatcher();
 	}
 
 	/**
@@ -139,7 +157,7 @@ class ServerRules {
 	 *                 of the BEGIN marker around it, or ''). In the order of the lines.
 	 */
 	public function find( string $content ): array {
-		$this->matcher = new PatternMatcher();
+		$this->matcher = $this->new_matcher();
 		if ( strlen( $content ) > self::MAX_BYTES ) {
 			$this->matcher->mark_incomplete();
 			return array();
@@ -180,12 +198,19 @@ class ServerRules {
 	 * @return array[] As find().
 	 */
 	protected function scan( string $content ): array {
-		$found    = array();
-		$pending  = array();
-		$passed   = array();
-		$sets     = array();
-		$refusals = array();
-		foreach ( $this->reader->statements( $content ) as $s ) {
+		$found      = array();
+		$pending    = array();
+		$passed     = array();
+		$sets       = array();
+		$refusals   = array();
+		$statements = $this->reader->statements( $content, $this->matcher->deadline() );
+		if ( $this->reader->stopped() ) {
+			$this->matcher->mark_incomplete();
+		}
+		foreach ( $statements as $n => $s ) {
+			if ( 0 === $n % HtaccessReader::CLOCK_EVERY && $this->matcher->out_of_time() ) {
+				break;
+			}
 			if ( ! $s['rewrite'] && in_array( $s['name'], array( 'rewritecond', 'rewriterule' ), true ) ) {
 				continue;
 			}
@@ -195,12 +220,16 @@ class ServerRules {
 					break;
 				case 'rewriterule':
 					list( $new, $passed ) = $this->apply_rule( $s['args'], $pending, $passed );
-					$found                = array_merge( $found, $new );
-					$pending              = array();
+					foreach ( $new as $finding ) {
+						$found[] = $finding;
+					}
+					$pending = array();
 					break;
 				case 'deny':
 				case 'require':
-					$refusals = array_merge( $refusals, $this->refused_variables( $s ) );
+					foreach ( $this->refused_variables( $s ) as $name ) {
+						$refusals[ $name ] = true;
+					}
 					break;
 				case 'rewriteengine':
 					break;
@@ -211,7 +240,9 @@ class ServerRules {
 					}
 			}
 		}
-		$found = array_merge( $found, $this->variable_findings( $sets, $refusals ) );
+		foreach ( $this->variable_findings( $sets, $refusals ) as $finding ) {
+			$found[] = $finding;
+		}
 		usort(
 			$found,
 			function ( $a, $b ) {
@@ -259,10 +290,11 @@ class ServerRules {
 		if ( ! $pending || ! in_array( 'ua', array_column( $pending, 'kind' ), true ) ) {
 			return array( array(), $passed );
 		}
+		$every_page = $this->matches_every_page( $args[0] ?? 'x' );
 		if ( $this->rule_refuses( $args ) ) {
-			return array( $this->refusals( $this->tested( $pending ), $passed ), $passed );
+			return array( $this->refusals( $this->tested( $pending ), $passed, $every_page ), $passed );
 		}
-		if ( $this->lets_pass( $args ) ) {
+		if ( $every_page && $this->lets_pass( $args ) ) {
 			$bots   = $this->rule_bots( $this->tested( $pending ), false );
 			$passed = array_values( array_unique( array_merge( $passed, $bots ) ) );
 		}
@@ -271,17 +303,23 @@ class ServerRules {
 
 	/**
 	 * The findings of a rule that refuses: each positive user agent condition, with the bots that
-	 * the whole rule can refuse and that no earlier rule lets pass.
+	 * the whole rule can refuse and that no earlier rule lets pass. A rule for every page that has
+	 * only negated user agent conditions refuses all other bots: each condition gets the finding.
 	 *
-	 * @param array[]  $pending The conditions, tested.
-	 * @param string[] $passed  The bots that earlier rules let pass.
+	 * @param array[]  $pending    The conditions, tested.
+	 * @param string[] $passed     The bots that earlier rules let pass.
+	 * @param bool     $every_page Whether the rule is for every page.
 	 * @return array[]
 	 */
-	private function refusals( array $pending, array $passed ): array {
-		$allowed = array_diff( $this->rule_bots( $pending, true ), $passed );
+	private function refusals( array $pending, array $passed, bool $every_page ): array {
+		$allowed = array_values( array_diff( $this->rule_bots( $pending, true ), $passed ) );
+		$kinds   = array_column( $pending, 'kind' );
+		$only    = $every_page && ! in_array( 'other', $kinds, true ) && ! in_array( false, array_column( $pending, 'negated' ), true );
 		$found   = array();
 		foreach ( $pending as $c ) {
-			if ( 'ua' === $c['kind'] && ! $c['negated'] && null !== $c['tested'] ) {
+			if ( $only ) {
+				$found[] = $this->finding( $c, $allowed );
+			} elseif ( ! $c['negated'] && 'ua' === $c['kind'] && null !== $c['tested'] ) {
 				$found[] = $this->finding( $c, array_values( array_intersect( $c['tested'], $allowed ) ) );
 			}
 		}
@@ -305,6 +343,7 @@ class ServerRules {
 
 	/**
 	 * The bots for which every group of conditions can be true. Conditions joined with [OR] are one group.
+	 * The group is a map (never more than 17 entries), so a file with many conditions takes linear time.
 	 *
 	 * @param array[] $pending The conditions, tested.
 	 * @param bool    $lenient True: a condition that we cannot judge can be true (to find a refusal).
@@ -312,16 +351,20 @@ class ServerRules {
 	 * @return string[] Bot ids in catalog order.
 	 */
 	private function rule_bots( array $pending, bool $lenient ): array {
-		$bots  = array_keys( Catalog::USER_AGENTS );
+		$bots  = array_flip( array_keys( Catalog::USER_AGENTS ) );
 		$group = array();
+		$open  = false;
 		foreach ( $pending as $c ) {
-			$group = array_merge( $group, $this->condition_bots( $c, $lenient ) );
-			if ( ! $c['or'] ) {
-				$bots  = array_intersect( $bots, $group );
+			foreach ( $this->condition_bots( $c, $lenient ) as $id ) {
+				$group[ $id ] = true;
+			}
+			$open = $c['or'];
+			if ( ! $open ) {
+				$bots  = array_intersect_key( $bots, $group );
 				$group = array();
 			}
 		}
-		return array_values( $group ? array_intersect( $bots, $group ) : $bots );
+		return array_keys( $open ? array_intersect_key( $bots, $group ) : $bots );
 	}
 
 	/**
@@ -360,15 +403,24 @@ class ServerRules {
 	}
 
 	/**
-	 * Whether a RewriteRule lets the bots that its conditions name pass: a pattern for every page,
-	 * the target "-", [L] or [END], and no redirect, chain or skip.
+	 * Whether a RewriteRule pattern matches every page.
+	 *
+	 * @param string $pattern The pattern.
+	 * @return bool
+	 */
+	private function matches_every_page( string $pattern ): bool {
+		return in_array( $pattern, array( '^', '$' ), true ) || 1 === preg_match( self::EVERY_PAGE, $pattern );
+	}
+
+	/**
+	 * Whether a RewriteRule for every page lets the bots that its conditions name pass: the target "-",
+	 * [L] or [END], and no redirect, chain or skip.
 	 *
 	 * @param string[] $args The words of the rule.
 	 * @return bool
 	 */
 	private function lets_pass( array $args ): bool {
-		$pattern = $args[0] ?? 'x';
-		if ( '-' !== ( $args[1] ?? '' ) || ! ( in_array( $pattern, array( '^', '$' ), true ) || 1 === preg_match( self::EVERY_PAGE, $pattern ) ) ) {
+		if ( '-' !== ( $args[1] ?? '' ) ) {
 			return false;
 		}
 		$flags = $this->reader->flags( $args[2] ?? '' );
@@ -431,30 +483,81 @@ class ServerRules {
 	/**
 	 * The findings for the variables that the file refuses: the bots of the pattern, minus the bots
 	 * that a later line removes from the variable. A removal that we cannot test takes all bots away.
+	 * One pass from the end of the file: for each variable we keep the bots that later lines removed
+	 * (a map of at most 17 bots). A variable that nothing refuses costs nothing.
 	 *
-	 * @param array[]  $sets     Results of variable_set(), in the order of the file.
-	 * @param string[] $refusals The variables that the file refuses.
+	 * @param array[] $sets     Results of variable_set(), in the order of the file.
+	 * @param array   $refusals The variables that the file refuses (names as keys).
 	 * @return array[]
 	 */
 	private function variable_findings( array $sets, array $refusals ): array {
-		$found = array();
-		foreach ( $sets as $i => $set ) {
-			$live = array_intersect( $set['vars'], $refusals );
-			$bots = $live ? $this->matcher->regex( $set['pattern'], $set['nocase'] ) : null;
-			foreach ( array_slice( $sets, $i + 1 ) as $later ) {
-				if ( $bots && array_intersect( $later['unsets'], $live ) ) {
-					$removed = $this->matcher->regex( $later['pattern'], $later['nocase'] );
-					$bots    = null === $removed ? null : array_values( array_diff( $bots, $removed ) );
-					if ( null === $removed ) {
-						$this->matcher->mark_incomplete();
+		$found   = array();
+		$removed = array();
+		for ( $i = count( $sets ) - 1; $i >= 0; $i-- ) {
+			$set  = $sets[ $i ];
+			$live = array_values(
+				array_filter(
+					$set['vars'],
+					function ( $name ) use ( $refusals ) {
+						return isset( $refusals[ $name ] );
 					}
+				)
+			);
+			$bots = $live ? $this->matcher->regex( $set['pattern'], $set['nocase'] ) : null;
+			if ( $bots ) {
+				$found[] = $this->finding( $set, $this->not_removed( $bots, $live, $removed ) );
+			}
+			$this->remove_variables( $set, $refusals, $removed );
+		}
+		return array_values( array_filter( $found ) );
+	}
+
+	/**
+	 * The bots that stay for at least one of the variables.
+	 *
+	 * @param string[] $bots    Bot ids.
+	 * @param string[] $live    Variables that the file refuses.
+	 * @param array    $removed Variable => map of bot ids that later lines removed.
+	 * @return string[]
+	 */
+	private function not_removed( array $bots, array $live, array $removed ): array {
+		$stay = array();
+		foreach ( $bots as $id ) {
+			foreach ( $live as $name ) {
+				if ( ! isset( $removed[ $name ][ $id ] ) ) {
+					$stay[] = $id;
+					break;
 				}
 			}
-			if ( $bots ) {
-				$found[] = $this->finding( $set, $bots );
-			}
 		}
-		return $found;
+		return $stay;
+	}
+
+	/**
+	 * Notes the bots that a line removes from the variables that the file refuses.
+	 *
+	 * @param array $set      A result of variable_set().
+	 * @param array $refusals The variables that the file refuses (names as keys).
+	 * @param array $removed  Variable => map of bot ids, changed.
+	 */
+	private function remove_variables( array $set, array $refusals, array &$removed ): void {
+		$names = array_filter(
+			$set['unsets'],
+			function ( $name ) use ( $refusals ) {
+				return isset( $refusals[ $name ] );
+			}
+		);
+		if ( ! $names ) {
+			return;
+		}
+		$gone = $this->matcher->regex( $set['pattern'], $set['nocase'] );
+		if ( null === $gone ) {
+			$this->matcher->mark_incomplete();
+			$gone = array_keys( Catalog::USER_AGENTS );
+		}
+		foreach ( $names as $name ) {
+			$removed[ $name ] = array_fill_keys( $gone, true ) + ( $removed[ $name ] ?? array() );
+		}
 	}
 
 	/**

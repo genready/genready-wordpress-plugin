@@ -12,8 +12,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * One object for the test of one file. Apache patterns are PCRE. Each pattern runs with a small
  * backtrack limit and without the JIT (the JIT does not stop every slow pattern in every build),
- * set by set_limits() and restored by restore_limits(). After MAX_PATTERNS patterns or MAX_SECONDS
- * the patterns are not tested any more: they give null, and incomplete() gives true.
+ * set by set_limits() and restored by restore_limits(). After MAX_PATTERNS patterns or after the time
+ * limit (MAX_SECONDS for the whole find(), also the reading of the lines) the patterns are not tested any more: they give null, and incomplete() gives true.
  */
 class PatternMatcher {
 	/** The most patterns that we test in one file. */
@@ -40,17 +40,42 @@ class PatternMatcher {
 	 */
 	private $tested = 0;
 	/**
-	 * Start time.
+	 * The time (microtime) at which the test stops.
 	 *
 	 * @var float
 	 */
-	private $started;
+	private $deadline;
 
 	/**
-	 * Constructor: the time starts now.
+	 * Constructor: the time starts now. The limit is for the whole find(): ServerRules gives the
+	 * deadline to the reader of the lines too.
+	 *
+	 * @param float $seconds The time that the file may take.
 	 */
-	public function __construct() {
-		$this->started = microtime( true );
+	public function __construct( float $seconds = self::MAX_SECONDS ) {
+		$this->deadline = microtime( true ) + $seconds;
+	}
+
+	/**
+	 * The time at which the test stops.
+	 *
+	 * @return float Microtime.
+	 */
+	public function deadline(): float {
+		return $this->deadline;
+	}
+
+	/**
+	 * Whether the time is over. If so, the result is incomplete.
+	 *
+	 * @return bool
+	 */
+	public function out_of_time(): bool {
+		if ( microtime( true ) < $this->deadline ) {
+			return false;
+		}
+		$this->incomplete = true;
+		return true;
 	}
 
 	/**
@@ -168,7 +193,7 @@ class PatternMatcher {
 	 * @return string[]|null
 	 */
 	private function bots_where( callable $test ): ?array {
-		if ( $this->tested >= self::MAX_PATTERNS || microtime( true ) - $this->started > self::MAX_SECONDS ) {
+		if ( $this->tested >= self::MAX_PATTERNS || $this->out_of_time() ) {
 			$this->incomplete = true;
 			return null;
 		}
