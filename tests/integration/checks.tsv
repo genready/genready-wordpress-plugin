@@ -3,6 +3,10 @@ wordfence-log	wordfence-early	gate	Wordfence refuses before WordPress: right cou
 aios-inside	aios	gate	All In One Security refuses inside WordPress: right count, name and rule
 aios-old	old	gate	The same with WordPress 6.5, PHP 7.4 and PHP-FPM
 aios-log	aios	gate	All In One Security refuses before WordPress: right company and rule from its log
+aios-cloudflare-inside	aios	gate	Behind Cloudflare, All In One Security refuses the real Googlebot inside WordPress: the tab counts it and gives the right setting
+aios-cloudflare-early	aios	gate	The same before WordPress: the tab blames no bot, names the rule and gives the right setting
+aios-cloudflare-fixed	aios	gate	After the steps of the tab the real Googlebot comes in, a false one does not, and the tab shows no refused bot
+aios-cloudflare-rule	aios	gate	After the steps, a refusal by another rule gets the right bot and rule from the log
 kadence-lockout	kadence	gate	Kadence Security locks an address out: right count and name
 kadence-htaccess	kadence	gate	The rule of Kadence Security in .htaccess is found, with its line and owner
 htaccess-or	wordfence	gate	How to fix, 3 conditions joined with OR: only the chosen bot comes in, and its warning goes away
@@ -16,7 +20,7 @@ no-warning	site site-mariadb site-fpm aios wordfence wordfence-early kadence old
 no-warning	extra	check	No warning from our plugin in the logs of PHP and Apache
 recorder-quiet	site site-mariadb site-fpm aios wordfence wordfence-early kadence old extra	check	No hidden warning inside the recorder. start.php catches them, so no visitor and no log sees them
 no-folder	site site-mariadb site-fpm old	gate	The plugin folder is gone and our must-use file stays: the site answers 200
-uninstall	site site-mariadb site-fpm wordfence kadence old	gate	After the removal of the plugin nothing is left
+uninstall	site site-mariadb site-fpm aios wordfence kadence old	gate	After the removal of the plugin nothing is left
 complete	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	gate	No site stopped early, so each check ran on each site
 complete	extra	check	No site stopped early
 turn-on	site site-mariadb site-fpm old	check	Turn on: file, table, option and event are there, and the tab says that no visit came yet

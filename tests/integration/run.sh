@@ -8,7 +8,8 @@
 # check.php, which holds every decision. A check that did not run counts as failed, so nothing here has to be careful:
 # a site that breaks stops, and the next one starts.
 #
-# How a visit gets its address: Apache takes it from the header X-Test-Ip (mod_remoteip), as behind a proxy.
+# How a visit gets its address: Apache takes it from the header X-Test-Ip (mod_remoteip), as behind a proxy. When EDGE has
+# an address of Cloudflare, PHP gets that one, and the address of the visitor is only in the headers of Cloudflare.
 set -uo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "This script changes Apache and MySQL. It runs in GitHub Actions only." >&2; exit 2; }
 
@@ -38,7 +39,7 @@ mkdir -p "$OUT" && OUT=$(cd "$OUT" && pwd)
 
 # What the jobs change. Default: the newest WordPress, PHP as a module of Apache, MySQL of the runner.
 FPM=no; DATABASE=mysql; WORDPRESS=latest; OFF=
-NONCE=; NAME=; ANSWER=; PRIVACY=
+NONCE=; NAME=; ANSWER=; PRIVACY=; EDGE=
 case $JOB in
 	site-mariadb) DATABASE=mariadb ;;
 	site-fpm) FPM=yes ;;
@@ -210,16 +211,21 @@ site() {
 	login && rest on && [ "$(kept)" = 'file table option event' ]
 }
 
+# from <address of the visitor>: the headers of a request, in $FROM.
+from() {
+	FROM=(-H "X-Test-Ip: ${EDGE:-$1}")
+	[ -z "$EDGE" ] || FROM+=(-H "CF-Connecting-IP: $1" -H "X-Forwarded-For: $1")
+}
 # step <name> [value]: one step of site.php, as the administrator, through Apache. The answer goes to $ANSWER.
 step() {
-	local jar=()
+	local jar=(); from $VISITOR
 	[ "$1" = login ] && jar=(-c "$COOKIES")
-	ANSWER=$(curl -s -m 90 "${jar[@]}" -A "$(check agent browser)" -H "X-Test-Ip: $VISITOR" -G --data-urlencode "step=$1" --data-urlencode "value=${2:-}" "$URL/site.php")
+	ANSWER=$(curl -s -m 90 "${jar[@]}" -A "$(check agent browser)" "${FROM[@]}" -G --data-urlencode "step=$1" --data-urlencode "value=${2:-}" "$URL/site.php")
 	echo "$1: $ANSWER" | tee -a "$DIR/steps.txt"
 	[[ $ANSWER == *'"ok":true'* ]]
 }
 # admin <curl arguments>: a request of the browser of the administrator.
-admin() { curl -s -m 90 -b "$COOKIES" -A "$(check agent browser)" -H "X-Test-Ip: $VISITOR" "$@"; }
+admin() { from $VISITOR; curl -s -m 90 -b "$COOKIES" -A "$(check agent browser)" "${FROM[@]}" "$@"; }
 # Follows redirects on the test site. The site has no HTTPS, so a redirect to a page of a vendor (https) stops here.
 FOLLOW=(-L --max-redirs 5 --proto-redir =http)
 # page <file> <path>: a page of the admin as it is, without redirects. Prints the seconds. An answer that is not 200 leaves no
@@ -249,9 +255,9 @@ rest() {
 }
 # visits <how many> <bot> <address> [path]: prints the status codes.
 visits() {
-	local agent codes='' i; agent=$(check agent "$2")
+	local agent codes='' i; agent=$(check agent "$2"); from "$3"
 	for ((i = 0; i < $1; i++)); do
-		codes+=" $(curl -s -m 60 -o /tmp/body -w '%{http_code}' -A "$agent" -H "X-Test-Ip: $3" "$URL${4:-/}")"
+		codes+=" $(curl -s -m 60 -o /tmp/body -w '%{http_code}' -A "$agent" "${FROM[@]}" "$URL${4:-/}")"
 	done
 	echo "${codes# }"
 }
@@ -540,7 +546,7 @@ aios_log() {
 	got="$(bot 3 Claude-User) / $(bot 2 Googlebot) / $(visits 1 Googlebot $STRANGER) / $(bot 1 bingbot) / counted $(counted)"
 	sleep 3
 	# The log has no name of the bot, only its address. So we know the company, and Googlebot because its list is of one bot.
-	lines=("$claude > We do not know which of its bots it was: Claude and ClaudeBot." "$claude > 3 times: refused" "$claude > by: $NAME, rule \"Blocked user agents\"" "$claude > This number comes from the log of $NAME. *"
+	lines=("$claude > We do not know which of its bots it was: Claude and ClaudeBot. If you block one of them on purpose and it was that one, nothing is wrong." "$claude > 3 times: refused" "$claude > by: $NAME, rule \"Blocked user agents\"" "$claude > This number comes from the log of $NAME. *"
 		"$LINE > 2 times: refused" "$LINE > by: $NAME, rule \"Block fake Googlebots\"" 'clear: No refusal seen > Bingbot' "limit: $NAME runs before WordPress. We read its log to fill the gap.*")
 	says aios-log log "$got" '403 403 403 / 403 403 / 403 / 200 / counted 1' "${lines[@]}"
 
@@ -560,7 +566,57 @@ aios_log() {
 		FROM seq JOIN (SELECT * FROM $log WHERE event_type = 'rule_triggered' AND details LIKE '%Block fake Googlebots%' ORDER BY id DESC LIMIT 1) AS r"
 	check_many aios-many $log "${lines[@]}"
 }
-job_aios() { on_site aios_modes; on_site aios_must_use; on_site aios_log; }
+
+# A site behind Cloudflare without mod_remoteip: PHP sees Cloudflare in REMOTE_ADDR. All In One Security has its default
+# setting, so it tests and logs the address of Cloudflare. Its list has the published ranges of Google, as on a real site,
+# and gethostbyaddr() is off in this job. So its answer never depends on a DNS lookup.
+aios_cloudflare() {
+	local got name ours log=wp_aiowps_audit_log EDGE
+	EDGE=$(check address cloudflare) && ours=$(check address Googlebot) || return 1
+	site cloudflare $AIOS || return 1
+	# No request goes out of this site: not from WordPress (updates, Site Health), and not from the firewall, which asks a
+	# service for its public address when it sees a local one.
+	wp config set WP_HTTP_BLOCK_EXTERNAL true --raw --quiet && wp config set AIOS_DISABLE_EXTERNAL_IP_ADDR true --raw --quiet || return 1
+	step cloudflare $VISITOR || return 1
+	name="$NAME refused 6 visits, but it saw the address of Cloudflare and not of the visitors. We cannot tell if they were AI bots. The rule was \"Block fake Googlebots\". It tests each visitor that calls itself Googlebot. As long as $NAME sees the address of Cloudflare, this rule can refuse the real Googlebot too. *"
+
+	# Inside WordPress: it refuses the real Googlebot, and only we know who it was.
+	got=$(bot 2 Googlebot)
+	step aios-fake-googlebots published || return 1
+	got="$got / $(bot 4 Googlebot) / $(visits 1 browser $VISITOR) / counted $(counted)"
+	sleep 3
+	got="$got / in its log $(sql "SELECT COUNT(*) FROM $log WHERE event_type = 'rule_triggered'"), of Cloudflare $(sql "SELECT COUNT(*) FROM $log WHERE event_type = 'rule_triggered' AND ip = '$EDGE'")"
+	says aios-cloudflare-inside inside "$got" '200 200 / 403 403 403 403 / 200 / counted 6 / in its log 4, of Cloudflare 4' \
+		"$LINE > 4 of 6 visits: refused (error 403: access forbidden)" "$LINE > by: $NAME" \
+		"$LINE > We count the refusals of $NAME ourselves. Its log has the address of Cloudflare and not of the visitor, so the log cannot give the rule for each bot." \
+		"$LINE > The log has 4 such refusals, of people and bots together. The rule was \"Block fake Googlebots\". *" \
+		"$LINE > step: At \"IP address detection settings\", choose \"HTTP_CF_CONNECTING_IP\". *" "!$LINE > step: Click \"Internet bot settings\" *" '!gap: *'
+
+	# Before WordPress: only its log has these refusals, and nobody can say who it was. Our table starts again, so it has
+	# no refusal of the firewall in WordPress.
+	step aios-wpconfig && rest off && rest on || return 1
+	got="$(bot 2 Googlebot) / counted $(counted)"
+	sleep 3
+	says aios-cloudflare-early early "$got" '403 403 / counted 0' '!line: *' '!clear: No refusal seen *' "gap: $name" "gap: At \"IP address detection settings\", choose \"HTTP_CF_CONNECTING_IP\". *" \
+		"limit: $NAME runs before WordPress. We read its log to fill the gap.*"
+
+	# The owner follows the steps. The real Googlebot comes in, a false one does not. The old entries stay for 7 days.
+	step aios-address HTTP_CF_CONNECTING_IP || return 1
+	got="$(bot 2 Googlebot) / $(visits 1 Googlebot $STRANGER) / counted $(counted)"
+	sleep 3
+	says aios-cloudflare-fixed fixed "$got" '200 200 / 403 / counted 2' '!line: *' 'clear: No refusal seen > Googlebot' "gap: $name"
+
+	# Another rule refuses it now. The log has its address, so the tab names the bot and the rule.
+	step aios-request-strings || return 1
+	got="$(bot 2 Googlebot /a,b/) / $(bot 1 Googlebot) / counted $(counted)"
+	sleep 3
+	got="$got / in its log with the address of the bot $(sql "SELECT COUNT(*) FROM $log WHERE event_type = 'rule_triggered' AND ip = '$ours'")"
+	says aios-cloudflare-rule rule "$got" '403 403 / 200 / counted 3 / in its log with the address of the bot 2' "$LINE > 2 times: refused" \
+		"$LINE > by: $NAME, rule \"Block request strings\"" "$LINE > This number comes from the log of $NAME. *" "gap: $name"
+	privacy
+	check_uninstall
+}
+job_aios() { on_site aios_modes; on_site aios_must_use; on_site aios_log; on_site aios_cloudflare; }
 
 # ---------------------------------------------------------------- Jobs wordfence and wordfence-early
 

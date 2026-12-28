@@ -31,15 +31,16 @@ function published(): array {
 	return json_decode( (string) file_get_contents( dirname( __DIR__, 2 ) . '/data/bot-lists.json' ), true );
 }
 
-/** A published address of a bot: the second one of its first IPv4 range, or the only one. */
-function address( string $bot ): string {
-	foreach ( published()['lists'][ Catalog::BOTS[ $bot ]['list'] ] as $prefix ) {
+/** A published address of a bot, or of "cloudflare": the second one of its first IPv4 range, or the only one. */
+function address( string $name ): string {
+	$data = published();
+	foreach ( 'cloudflare' === $name ? $data['cloudflare'] : $data['lists'][ Catalog::BOTS[ $name ]['list'] ] as $prefix ) {
 		list( $ip, $length ) = explode( '/', $prefix );
 		if ( false === strpos( $ip, ':' ) ) {
 			return (int) $length < 31 ? long2ip( ip2long( $ip ) + 1 ) : $ip;
 		}
 	}
-	throw new \RuntimeException( "no IPv4 address for $bot" );
+	throw new \RuntimeException( "no IPv4 address for $name" );
 }
 
 // ---------------------------------------------------------------- The tab as text
@@ -596,7 +597,7 @@ function main( array $args ): int {
 		case 'agent': // name of a bot, or "browser"
 			echo user_agent( $args[0] );
 			return 0;
-		case 'address': // name of a bot
+		case 'address': // name of a bot, or "cloudflare"
 			echo address( $args[0] );
 			return 0;
 		case 'flat': // html file

@@ -128,13 +128,36 @@ function test_step( $step, $value ) {
 		/*
 		 * All In One Security. Both rules get their values as its settings page writes them. run.sh turns gethostbyaddr()
 		 * off, as some hosts do. The rule then trusts only its list of ranges, and here the list has no range of our
-		 * Googlebot. So it refuses the real Googlebot, always, without a lookup in the network.
+		 * Googlebot. So it refuses the real Googlebot, always, without a lookup in the network. With the value "published"
+		 * the list has all ranges of Google, as after the download that the plugin makes itself.
 		 */
 		case 'aios-fake-googlebots':
 			$config = $GLOBALS['aiowps_firewall_config'];
 			must( in_array( 'gethostbyaddr', array_map( 'trim', explode( ',', ini_get( 'disable_functions' ) ) ), true ), 'a server without gethostbyaddr()' );
-			$config->set_value( 'aiowps_googlebot_ip_ranges', array( '66.249.64.0/19' ) );
-			$config->set_value( 'aiowps_block_fake_googlebots', '' === $value );
+			$published = json_decode( (string) file_get_contents( WP_PLUGIN_DIR . '/genready/data/bot-lists.json' ), true );
+			$config->set_value( 'aiowps_googlebot_ip_ranges', 'published' === $value ? must( $published['lists']['googlebot'], 'the ranges of Googlebot' ) : array( '66.249.64.0/19' ) );
+			$config->set_value( 'aiowps_block_fake_googlebots', 'off' !== $value );
+			return null;
+		// What PHP sees behind Cloudflare, and the setting of the plugin for it on a new site.
+		case 'cloudflare':
+			$published = json_decode( (string) file_get_contents( WP_PLUGIN_DIR . '/genready/data/bot-lists.json' ), true );
+			must( GenReady\Bots\IpRanges::contains( $published['cloudflare'], $_SERVER['REMOTE_ADDR'] ), 'an address of Cloudflare in REMOTE_ADDR' );
+			must( '' !== $value && $value === ( $_SERVER['HTTP_CF_CONNECTING_IP'] ?? '' ), 'the address of the visitor in CF-Connecting-IP' );
+			must( empty( $GLOBALS['aiowps_firewall_config']->get_value( 'aios_ip_retrieve_method' ) ), 'the default address setting' );
+			must( $_SERVER['REMOTE_ADDR'] === AIOS_Helper::get_user_ip_address(), 'the address of Cloudflare in the plugin' );
+			return null;
+		// The button "Save settings" of its page for the address calls this function.
+		case 'aios-address':
+			$id = must( array_search( $value, AIOS_Abstracted_Ids::get_ip_retrieve_methods(), true ), "the choice $value" );
+			if ( ! class_exists( 'AIOWPSecurity_Commands' ) ) {
+				require_once AIO_WP_SECURITY_PATH . '/classes/wp-security-commands.php';
+			}
+			$answer = ( new AIOWPSecurity_Commands() )->perform_save_ip_settings( array( 'aiowps_ip_retrieve_method' => (string) $id ) );
+			must( 'success' === $answer['status'], 'perform_save_ip_settings' );
+			must( (string) $id === (string) $GLOBALS['aiowps_firewall_config']->get_value( 'aios_ip_retrieve_method' ), 'the setting of the firewall' );
+			return $value;
+		case 'aios-request-strings':
+			$GLOBALS['aiowps_firewall_config']->set_value( 'aiowps_6g_block_request', true );
 			return null;
 		case 'aios-user-agents':
 			$config = $GLOBALS['aiowps_firewall_config'];
