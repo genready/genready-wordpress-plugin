@@ -42,7 +42,7 @@ foreach ( $rules as $i => $rule ) :
 		<p><?php echo esc_html( $place ); ?>: <code><?php echo esc_html( $rule['text'] ); ?></code></p>
 		<?php if ( '' !== $rule['by'] ) : ?>
 			<?php /* translators: %s: name of a plugin. */ ?>
-			<p><?php echo esc_html( sprintf( __( 'This part of the file belongs to %s.', 'genready' ), $rule['by'] ) ); ?></p>
+			<p><?php echo esc_html( sprintf( __( 'This part of the file belongs to %s.', 'genready' ), FixSteps::plugin_name( $rule['by'] ) ) ); ?></p>
 		<?php endif; ?>
 		<details class="genready-bots__fix">
 			<?php /* translators: 1: name of a file, 2: for example "Line 41". Only screen readers say it. */ ?>

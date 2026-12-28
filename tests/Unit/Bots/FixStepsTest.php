@@ -270,4 +270,20 @@ class FixStepsTest extends TestCase {
 		$this->assertStringContainsString( 'Some Plugin', explode( "\n", $text )[0] );
 		$this->assertLessThan( strpos( $text, 'Make a copy' ), strpos( $text, 'writes the file again' ) );
 	}
+
+	// AIOS writes its old name in .htaccess, but the list of plugins has the new one.
+	public function test_the_old_name_in_the_marker_becomes_the_name_in_the_list_of_plugins(): void {
+		$first = FixSteps::rule_steps( $this->screen_rule( array( 'by' => 'All In One WP Security' ) ) )[0];
+		$this->assertStringContainsString( 'Look for All-In-One Security (AIOS) in your list of plugins', $first );
+		$this->assertSame( 'Some Plugin', FixSteps::plugin_name( 'Some Plugin' ) );
+	}
+
+	// A rule sees only the name, so a false bot passes too.
+	public function test_the_added_lines_come_with_a_word_about_false_bots(): void {
+		foreach ( array( 'RewriteCond %{HTTP_USER_AGENT} bot', 'SetEnvIf User-Agent bot bad' ) as $text ) {
+			$with = array_values( preg_grep( '/\n/', FixSteps::rule_steps( $this->screen_rule( array( 'text' => $text ) ) ) ) );
+			$this->assertCount( 1, $with );
+			$this->assertStringEndsWith( 'Anyone who uses the name of such a bot then passes this rule too.', explode( "\n", $with[0] )[0] );
+		}
+	}
 }

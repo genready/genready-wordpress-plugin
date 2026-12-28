@@ -299,6 +299,12 @@ class BotsViewTest extends TestCase {
 		$this->assertStringNotContainsString( 'data-genready-bots="purpose"', $html );
 	}
 
+	public function test_a_rule_names_its_plugin_as_the_list_of_plugins_does(): void {
+		$text = $this->text( array( 'rules' => array( $this->screen_rule( array( 'by' => 'All In One WP Security' ) ) ) ) );
+		$this->assertStringContainsString( 'This part of the file belongs to All-In-One Security (AIOS).', $text );
+		$this->assertStringNotContainsString( 'All In One WP Security', $text );
+	}
+
 	public function test_a_rule_for_training_bots_is_quiet(): void {
 		$html = $this->html( array( 'rules' => array( $this->screen_rule( array( 'warn' => false, 'labels' => array( 'GPTBot' ) ) ) ) ) );
 		$this->assertStringNotContainsString( 'can refuse GPTBot</h3>', $html );

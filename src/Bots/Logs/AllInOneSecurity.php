@@ -19,9 +19,11 @@ defined( 'ABSPATH' ) || exit;
  */
 class AllInOneSecurity extends Log {
 	/**
-	 * Rules that never refuse a page: they guard the login page and wp-admin, xmlrpc.php, comments, and
-	 * forms that come without a user agent. No AI bot needs one of these, so a row of them is no refusal of the
-	 * site. The names are those of All In One Security 5.5.1 (classes/firewall/rule/rules).
+	 * Rules that do not guard the pages of the site, but the login page and wp-admin, xmlrpc.php, comments, and
+	 * forms that come without a user agent. No AI bot needs one of these, so a row of them does not count as a
+	 * refusal. One case is lost with that: the cookie rule looks for the name of the login page anywhere in the
+	 * address, so it can also fit a normal page. It then sends the visitor to another page.
+	 * The names are those of All In One Security 5.5.1 (classes/firewall/rule/rules).
 	 */
 	const NO_PAGE_RULES = array( 'Cookie based prevent bruteforce', 'Completely block XMLRPC', 'Proxy comment posting', 'Ban POST requests with blank user-agent and referer' );
 

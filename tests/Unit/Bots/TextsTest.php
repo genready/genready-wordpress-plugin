@@ -81,9 +81,9 @@ class TextsTest extends TestCase {
 		}
 	}
 
-	public function test_a_log_without_a_refusal_of_an_ai_bot_says_so(): void {
+	public function test_a_log_without_a_confirmed_refusal_says_what_it_cannot_show(): void {
 		$tool = array( 'early' => array( $this->screen_tool() ) );
-		$none = 'We found no refusal of an AI bot in it.';
+		$none = 'We found no confirmed refusal of an AI bot in it. We cannot confirm every bot, so a refusal can be missing.';
 		$this->assertStringContainsString( $none, Texts::logs( $this->screen_data( $tool ) )[0] );
 		$cause = array( $this->screen_cause( 'wordfence', 'Wordfence Security' ) );
 		$other = array(

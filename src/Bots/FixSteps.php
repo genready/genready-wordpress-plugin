@@ -27,6 +27,9 @@ final class FixSteps {
 	/** Names that Kadence Security had. It writes the current one in .htaccess, and old files have the others. */
 	const KADENCE_NAMES = array( 'Kadence Security', 'Solid Security', 'iThemes Security', 'Better WP Security' );
 
+	/** Name in .htaccess => name in the list of plugins, for a plugin that writes an old name in the file. */
+	const PLUGIN_NAMES = array( 'All In One WP Security' => 'All-In-One Security (AIOS)' );
+
 	/** All-In-One Security: rule in its log => section and setting in AIOS, Firewall, PHP rules. */
 	const AIOS_PHP_RULES = array(
 		'Block fake Googlebots'     => array( 'Internet bot settings', 'Block fake Googlebots' ),
@@ -91,13 +94,22 @@ final class FixSteps {
 				array_unshift(
 					$steps,
 					/* translators: %s: name of a plugin. */
-					sprintf( __( 'Look for %s in your list of plugins. If it is there, take the bot off its list of blocked bots and stop here. The plugin writes the file again, so a change in the file does not stay.', 'genready' ), $rule['by'] ),
+					sprintf( __( 'Look for %s in your list of plugins. If it is there, take the bot off its list of blocked bots and stop here. The plugin writes the file again, so a change in the file does not stay.', 'genready' ), self::plugin_name( $rule['by'] ) ),
 					__( 'If no plugin has this name, change the file yourself with the next steps.', 'genready' )
 				);
 			}
 		}
 		$steps[] = __( 'Load this tab again. The warning is gone when the rule no longer fits the bot.', 'genready' );
 		return $steps;
+	}
+
+	/**
+	 * The name of a plugin as the owner sees it in the list of plugins.
+	 *
+	 * @param string $by Name from the comment in .htaccess.
+	 */
+	public static function plugin_name( string $by ): string {
+		return self::PLUGIN_NAMES[ $by ] ?? $by;
 	}
 
 	/**
@@ -226,7 +238,7 @@ final class FixSteps {
 	}
 
 	/**
-	 * The text for a rule that blocks no page, see AllInOneSecurity::NO_PAGE_RULES. Its rows are not counted,
+	 * The text for a rule that does not guard the pages, see AllInOneSecurity::NO_PAGE_RULES. Its rows are not counted,
 	 * so this is only for safety.
 	 *
 	 * @param string $rule Name of the rule.
@@ -379,12 +391,13 @@ final class FixSteps {
 	}
 
 	/**
-	 * A step with lines for the file, see the comment of the class.
+	 * A step with lines for the file, see the comment of the class. The lines look only at the name that a
+	 * visitor gives, so the step says that a false bot passes too.
 	 *
 	 * @param string   $text  The step.
 	 * @param string[] $lines Lines.
 	 */
 	private static function with_lines( string $text, array $lines ): string {
-		return $text . "\n" . implode( "\n", $lines );
+		return $text . ' ' . __( 'Anyone who uses the name of such a bot then passes this rule too.', 'genready' ) . "\n" . implode( "\n", $lines );
 	}
 }

@@ -238,7 +238,7 @@ final class Texts {
 				$text .= ' ' . self::log_start( $tool['log_since'] );
 			}
 			if ( ! $tool['log_empty'] && self::found_nothing( $data, $tool['slug'] ) ) {
-				$text .= ' ' . __( 'We found no refusal of an AI bot in it.', 'genready' );
+				$text .= ' ' . __( 'We found no confirmed refusal of an AI bot in it. We cannot confirm every bot, so a refusal can be missing.', 'genready' );
 			}
 			$notes[] = $text;
 		}
@@ -246,7 +246,8 @@ final class Texts {
 	}
 
 	/**
-	 * Whether a log that we read has no refusal of an AI bot, as far as we can tell.
+	 * Whether a log that we read has no confirmed refusal of an AI bot. A row with an address that we cannot
+	 * confirm is not in the data: always for Meta and ByteDance, and for each bot behind an unknown proxy.
 	 *
 	 * @param array  $data Report::data().
 	 * @param string $slug Plugin folder.
