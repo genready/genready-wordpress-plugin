@@ -697,6 +697,84 @@ class ServerRulesTest extends TestCase {
 		$this->assertFalse( $rules->incomplete() );
 	}
 
+	/**
+	 * A ServerRules whose time ends at a chosen look at the clock of the scan loop (the first look is
+	 * before the first statement of the rule pass, the next ones are before a pattern and every 256 statements).
+	 */
+	private function rules_that_stop_at_look( int $look ): ServerRules {
+		return new class( '/unused/', $look ) extends ServerRules {
+			private $look;
+
+			public function __construct( string $abspath, int $look ) {
+				$this->look = $look;
+				parent::__construct( $abspath );
+			}
+
+			protected function new_matcher(): PatternMatcher {
+				return new class( $this->look ) extends PatternMatcher {
+					private $looks = 0;
+					private $stop_at;
+
+					public function __construct( int $stop_at ) {
+						$this->stop_at = $stop_at;
+						parent::__construct();
+					}
+
+					public function out_of_time(): bool {
+						if ( ++$this->looks !== $this->stop_at ) {
+							return false;
+						}
+						$this->mark_incomplete();
+						return true;
+					}
+				};
+			}
+		};
+	}
+
+	public function test_a_stop_in_the_rule_pass_keeps_the_findings_before_it_when_the_engine_is_known(): void {
+		$content = "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [F]\n" . str_repeat( "SetEnvIf User-Agent a b\n", 300 );
+		$rules   = $this->rules_that_stop_at_look( 3 );
+		$found   = $rules->find( $content );
+		$this->assertSame( array( 1 => array( 'CCBot' ) ), $this->bots_by_line( $found ) );
+		$this->assertTrue( $rules->incomplete() );
+	}
+
+	public function test_a_stop_before_a_rewriteengine_off_gives_no_false_alarm(): void {
+		$content = "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [F]\n" . str_repeat( "SetEnvIf User-Agent a b\n", 300 ) . "RewriteEngine Off\n";
+		$this->assertSame( array(), $this->rules_that_stop_at_look( 3 )->find( $content ), 'The first pass reads the whole file: the engine is off.' );
+		// A real, short time: the first pass or the second stops, and the answer is the same.
+		$rules = new class( '/unused/' ) extends ServerRules {
+			protected function new_matcher(): PatternMatcher {
+				return new PatternMatcher( 0.02 );
+			}
+		};
+		$big = "RewriteCond %{HTTP_USER_AGENT} ccbot [NC]\nRewriteRule .* - [F]\n" . str_repeat( "# filler\n", 40000 ) . "RewriteEngine Off\n";
+		$this->assertSame( array(), $rules->find( $big ) );
+	}
+
+	public function test_a_stop_before_the_removal_of_a_variable_gives_no_variable_finding(): void {
+		$content = "SetEnvIfNoCase User-Agent bot bad\n" . str_repeat( "SetEnvIf User-Agent a b\n", 300 ) . "SetEnvIfNoCase User-Agent googlebot !bad\nDeny from env=bad\n";
+		$rules   = $this->rules_that_stop_at_look( 2 );
+		$this->assertSame( array(), $rules->find( $content ) );
+		$this->assertTrue( $rules->incomplete() );
+		$complete = new ServerRules( '/unused/' );
+		$found    = $complete->find( $content );
+		$this->assertNotContains( 'Googlebot', $found[0]['bots'] );
+		$this->assertFalse( $complete->incomplete() );
+	}
+
+	public function test_a_file_with_too_many_set_lines_gives_no_variable_finding(): void {
+		$sets    = str_repeat( "SetEnvIfNoCase User-Agent bot bad\n", ServerRules::MAX_SETS + 1 );
+		$content = $sets . "SetEnvIfNoCase User-Agent googlebot !bad\nDeny from env=bad\n";
+		$rules   = new ServerRules( '/unused/' );
+		$this->assertSame( array(), $rules->find( $content ), 'A later removal could be one of the lines that we dropped.' );
+		$this->assertTrue( $rules->incomplete() );
+		$ok = new ServerRules( '/unused/' );
+		$found = $ok->find( str_repeat( "SetEnvIfNoCase User-Agent bot bad\n", ServerRules::MAX_SETS ) . "Deny from env=bad\n" );
+		$this->assertCount( ServerRules::MAX_FINDINGS, $found, 'At the limit the lines are still read.' );
+	}
+
 	public function test_the_time_limit_covers_the_whole_find(): void {
 		$rules = new class( '/unused/' ) extends ServerRules {
 			protected function new_matcher(): PatternMatcher {

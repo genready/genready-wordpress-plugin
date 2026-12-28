@@ -59,7 +59,9 @@ defined( 'ABSPATH' ) || exit;
  * and only what can matter is kept: the conditions of one rule (conditions on other variables that follow each
  * other count as one), the lines that set or remove a variable that the file refuses (at most MAX_SETS), and at
  * most MAX_FINDINGS findings. More findings: the first ones in the order of the lines, and incomplete() gives true.
- * The text of a line is read again, for the findings only. A list of tens of thousands of "Deny from address"
+ * When the time ends, the first pass (refusals and RewriteEngine) gives no finding if it did not reach the end; the
+ * rule pass keeps the findings of the rules before the stop, but gives no variable finding (a later line can remove
+ * the variable; the same when MAX_SETS drops lines). The text of a line is read again, for the findings only. A list of tens of thousands of "Deny from address"
  * lines needs under 1 MB on top of the text; the worst hostile file needs about 7 MB.
  */
 class ServerRules {
@@ -69,7 +71,7 @@ class ServerRules {
 	const MAX_TEXT = 300;
 	/** The most findings that we give. More: the first ones in the order of the lines, and incomplete() gives true. */
 	const MAX_FINDINGS = 50;
-	/** The most lines that set or remove a refused variable that we keep. */
+	/** The most lines that set or remove a refused variable that we keep. More: no variable finding, and incomplete(). */
 	const MAX_SETS = 10000;
 	/** Places in the list of a condition (a list uses less memory than a map). */
 	const C_LINE    = 0;
@@ -214,23 +216,35 @@ class ServerRules {
 	/**
 	 * Reads the statements and gives the findings. Protected, so a test can make it throw.
 	 *
-	 * The file is read in streams: first the lines that refuse by a variable, then the rules (the
-	 * statements are never kept in a list), then the text of the few lines that are named in the
-	 * findings. Sets of bots are integers (masks). So the memory does not grow with the size of the file.
+	 * The file is read in streams: first all lines that refuse by a variable (this pass also reads
+	 * every RewriteEngine line, so the engine is known before the first rule is tested), then the
+	 * rules (the statements are never kept in a list), then the text of the few lines that are named in
+	 * the findings. Sets of bots are integers (masks). So the memory does not grow with the size of the file.
+	 *
+	 * When the time ends, a finding must not rest on a line that was not read:
+	 * - the first pass stopped: the engine and the refusals are not known, so no finding;
+	 * - the rule pass stopped: the findings of the rules before the stop stay (a later line cannot change
+	 *   them), but no variable finding (a later line can remove the variable).
 	 *
 	 * @param string $content Text of the file.
 	 * @return array[] As find().
 	 */
 	protected function scan( string $content ): array {
 		$refusals = $this->refused_names( $content );
-		$deadline = $this->matcher->deadline();
-		$found    = array();
-		$pending  = array();
-		$passed   = 0;
-		$sets     = array();
-		$more     = false;
-		foreach ( $this->reader->statements( $content, $deadline, HtaccessReader::RULES ) as $n => $s ) {
+		if ( $this->reader->stopped() ) {
+			$this->matcher->mark_incomplete();
+			return array();
+		}
+		$found   = array();
+		$pending = array();
+		$passed  = 0;
+		$sets    = array();
+		$full    = false;
+		$cut     = false;
+		$names   = $this->reader->engine_on() ? HtaccessReader::RULES : HtaccessReader::VARIABLES;
+		foreach ( $this->reader->statements( $content, $this->matcher->deadline(), $names ) as $n => $s ) {
 			if ( 0 === $n % HtaccessReader::CLOCK_EVERY && $this->matcher->out_of_time() ) {
+				$cut = true;
 				break;
 			}
 			if ( 'rewritecond' === $s['name'] ) {
@@ -240,25 +254,20 @@ class ServerRules {
 				$found                = array_merge( $found, $new );
 				$pending              = array();
 			} else {
-				$sets = $this->add_set( $sets, $this->variable_set( $s, $refusals ) );
+				$set  = $this->variable_set( $s, $refusals );
+				$full = $full || ( null !== $set && count( $sets ) >= self::MAX_SETS );
+				if ( null !== $set && ! $full ) {
+					$sets[] = $set;
+				}
 			}
 		}
-		$this->note_end( $this->reader->stopped() );
-		if ( ! $this->reader->engine_on() ) {
-			$found = array();
+		$cut = $cut || $this->reader->stopped();
+		if ( $cut || $full ) {
+			// A line that we did not read, or dropped, can remove a variable: no variable finding.
+			$this->matcher->mark_incomplete();
+			$sets = array();
 		}
 		return $this->finish( $content, array_merge( $found, $this->variable_findings( $sets ) ) );
-	}
-
-	/**
-	 * Notes that the reader stopped at the deadline.
-	 *
-	 * @param bool $stopped Whether it stopped.
-	 */
-	private function note_end( bool $stopped ): void {
-		if ( $stopped ) {
-			$this->matcher->mark_incomplete();
-		}
 	}
 
 	/**
@@ -274,7 +283,6 @@ class ServerRules {
 				$names[ $name ] = true;
 			}
 		}
-		$this->note_end( $this->reader->stopped() );
 		return $names;
 	}
 
@@ -295,25 +303,6 @@ class ServerRules {
 		}
 		$pending[] = $c;
 		return $pending;
-	}
-
-	/**
-	 * Adds a variable that is refused or removed. At most MAX_SETS: the patterns of more cannot be tested anyway.
-	 *
-	 * @param array[]    $sets The sets so far.
-	 * @param array|null $set  Result of variable_set().
-	 * @return array[]
-	 */
-	private function add_set( array $sets, ?array $set ): array {
-		if ( null === $set ) {
-			return $sets;
-		}
-		if ( count( $sets ) >= self::MAX_SETS ) {
-			$this->matcher->mark_incomplete();
-			return $sets;
-		}
-		$sets[] = $set;
-		return $sets;
 	}
 
 	/**

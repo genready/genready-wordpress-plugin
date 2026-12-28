@@ -25,6 +25,8 @@ class HtaccessReader {
 	const MAX_NAME = 100;
 	/** The directives that make rules and variables. */
 	const RULES = array( 'rewritecond', 'rewriterule', 'setenvif', 'setenvifnocase', 'browsermatch', 'browsermatchnocase' );
+	/** The directives that set or remove a variable. */
+	const VARIABLES = array( 'setenvif', 'setenvifnocase', 'browsermatch', 'browsermatchnocase' );
 	/** The directives that refuse by a variable. */
 	const REFUSALS = array( 'deny', 'require' );
 	/** The text after a plugin name in a marker that is not part of the name. */
