@@ -1,6 +1,7 @@
 <?php
 /**
- * Runs when an admin deletes the plugin. Deactivating does nothing.
+ * Runs when an admin deletes the plugin. Deactivating removes only the
+ * must-use file and the weekly event of the bot check.
  *
  * @package GenReady
  */

@@ -12,6 +12,7 @@ use GenReady\Admin\Page;
 use GenReady\Admin\Reports;
 use GenReady\Admin\Rest;
 use GenReady\Api\Client;
+use GenReady\Bots\Check;
 use GenReady\Connection\ApiKey;
 use GenReady\Compat\Caches;
 use GenReady\Compat\SeoPlugins;
@@ -118,6 +119,19 @@ final class Plugin {
 		$account     = new AccountCreator( $this->store, $client, $proof, $this->scans, $meta_tag, $caches );
 		add_action( 'admin_init', array( $this, 'maybe_handle_oauth_callback' ) );
 		add_action( 'admin_init', array( $this, 'register_privacy_text' ) );
+		// Built only when they run: a normal visit needs none of these objects.
+		add_action(
+			'admin_init',
+			static function (): void {
+				Check::create()->maintain();
+			}
+		);
+		add_action(
+			Check::EVENT,
+			static function (): void {
+				Check::create()->run_weekly();
+			}
+		);
 
 		// The admin page and its REST routes. Building them makes no call and reads no option.
 		$reports = new Reports( $this->store, $client, $this->scans );

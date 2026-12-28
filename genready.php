@@ -39,4 +39,26 @@ spl_autoload_register(
 
 if ( ! defined( 'GENREADY_TESTING' ) && ! defined( 'GENREADY_UNINSTALLING' ) ) {
 	add_action( 'plugins_loaded', array( \GenReady\Plugin::instance(), 'boot' ) );
+	register_activation_hook(
+		__FILE__,
+		static function () {
+			\GenReady\Bots\Check::create()->activate();
+		}
+	);
+	register_deactivation_hook(
+		__FILE__,
+		static function () {
+			\GenReady\Bots\Check::create()->deactivate();
+		}
+	);
+
+	/*
+	 * The late start of the bot recorder, when the must-use file did not start it. This runs on every
+	 * visit. The option (Bots\Check::OPTION) does not exist while the check is off, and get_option()
+	 * makes a query for a missing option. The list of autoloaded options is in memory already.
+	 */
+	if ( ! defined( 'GENREADY_BOTS_STARTED' ) && '1' === ( wp_load_alloptions()['genready_bots_on'] ?? '' ) && ! is_multisite() && is_readable( __DIR__ . '/src/Bots/start.php' ) ) {
+		$genready_bots_mode = 'late';
+		include __DIR__ . '/src/Bots/start.php';
+	}
 }

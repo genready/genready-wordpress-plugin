@@ -138,10 +138,18 @@ class PluginTest extends TestCase {
 
 	public function test_boot_registers_the_privacy_text_on_admin_init(): void {
 		Monkey\Functions\when( 'add_filter' )->justReturn( true );
-		// The OAuth callback handler and the privacy text both use admin_init.
-		Monkey\Actions\expectAdded( 'admin_init' )->twice();
+		// The OAuth callback handler, the privacy text and the bot check use admin_init.
+		Monkey\Actions\expectAdded( 'admin_init' )->times( 3 );
 		\GenReady\Plugin::instance()->boot();
 		$this->assertTrue( true );
+	}
+
+	public function test_boot_registers_the_weekly_event_of_the_bot_check_without_reading_an_option(): void {
+		Monkey\Functions\expect( 'get_option' )->never();
+		Monkey\Functions\when( 'add_filter' )->justReturn( true );
+		Monkey\Actions\expectAdded( \GenReady\Bots\Check::EVENT )->once();
+		\GenReady\Plugin::instance()->boot();
+		$this->addToAssertionCount( 1 );
 	}
 
 	// Fix round A, G5 L5: the client document is public only while it is needed.
