@@ -101,7 +101,7 @@ final class Cause {
 	}
 
 	/**
-	 * The most frequent status.
+	 * The most frequent status. A known one wins a tie with "we do not know it".
 	 *
 	 * @param Cause[] $causes Causes of a line.
 	 * @return int|null Null when "we do not know it" is the most frequent one.
@@ -114,8 +114,14 @@ final class Cause {
 			}
 		}
 		ksort( $counts );
-		$status = (int) array_search( max( $counts ), $counts, true );
-		return $status >= 400 ? $status : null;
+		$most  = max( $counts );
+		$known = array_filter(
+			array_keys( $counts, $most, true ),
+			function ( int $status ): bool {
+				return $status >= 400;
+			}
+		);
+		return $known ? reset( $known ) : null;
 	}
 
 	/**

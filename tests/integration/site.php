@@ -89,6 +89,16 @@ function test_step( $step, $value ) {
 			error_log( $value );
 			return null;
 
+		// "How to fix" for the first rule in .htaccess that can refuse this bot. The texts are those of the plugin.
+		case 'rule-steps':
+			$rules = new GenReady\Bots\ServerRules();
+			foreach ( $rules->find( $rules->read( ABSPATH . '.htaccess' ) ) as $rule ) {
+				if ( in_array( $value, $rule['bots'], true ) ) {
+					return GenReady\Bots\FixSteps::rule_steps( $rule + array( 'file' => '.htaccess' ) );
+				}
+			}
+			throw new RuntimeException( "no rule refuses $value" );
+
 		// The biggest lists in the plugin and in the option, and a page that leaves so many MB for the check.
 		case 'biggest-lists':
 			$file = WP_PLUGIN_DIR . '/genready/data/bot-lists.json';
@@ -120,6 +130,14 @@ function test_step( $step, $value ) {
 			$config = $GLOBALS['aiowps_firewall_config'];
 			$config->set_value( 'aiowps_blacklist_user_agents', array( $value ) );
 			$config->set_value( 'aiowps_enable_blacklisting', '1' );
+			return null;
+		// Its login page has a secret address now. The own function of the plugin gives the values to its firewall.
+		case 'aios-login':
+			global $aio_wp_security;
+			$aio_wp_security->configs->set_value( 'aiowps_enable_brute_force_attack_prevention', 'off' === $value ? '' : '1', true );
+			$aio_wp_security->configs->set_value( 'aiowps_brute_force_secret_word', 'secret', true );
+			$aio_wp_security->configs->set_value( 'aiowps_cookie_based_brute_force_redirect_url', 'http://127.0.0.1', true );
+			AIOWPSecurity_Configure_Settings::set_cookie_based_bruteforce_firewall_configs();
 			return null;
 		case 'aios-maintenance':
 			global $aio_wp_security;

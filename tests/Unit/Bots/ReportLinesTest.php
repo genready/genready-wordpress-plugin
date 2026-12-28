@@ -248,6 +248,18 @@ class ReportLinesTest extends ReportTestCase {
 		);
 	}
 
+	// Half of the refusals have a number, so the owner sees it.
+	public function test_a_known_status_wins_a_tie_with_the_log(): void {
+		$this->counted_long_ago();
+		$this->refusals( 'Googlebot', 3, 'alpha' );
+		$this->early( self::AIOS );
+		$this->aios_log( array( $this->aios_row( 'googlebot', 3 ) ) );
+		$line = $this->data()['refused'][0];
+		$this->assertSame( array( 6, 3, 403 ), array( $line['refused'], $line['from_log'], $line['status'] ) );
+		$this->aios_log( array( $this->aios_row( 'googlebot', 4 ) ) );
+		$this->assertNull( $this->data()['refused'][0]['status'], 'One more without a number.' );
+	}
+
 	public function test_refusals_from_before_the_early_mode_are_not_counted_twice(): void {
 		$this->counted_long_ago();
 		$this->refusals( 'Googlebot', 5, self::AIOS );

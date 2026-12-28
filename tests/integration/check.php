@@ -298,6 +298,70 @@ function all_code( string $folder ): string {
 	return $text;
 }
 
+// ---------------------------------------------------------------- "How to fix" for a rule in .htaccess
+
+/**
+ * Does what the steps of FixSteps::rule_steps() say, as an owner who reads them and wants to let one bot in. It takes
+ * the line number, the place and the new lines out of the text. A step that it does not know, or that the tab does not
+ * show, throws: a new text needs a person who looks at it, and then a change here.
+ */
+function follow_steps( array $steps, string $tab, string $file, string $bot ): string {
+	$lines = explode( "\n", $file );
+	$at    = null;  // The line that the steps talk about, from 0.
+	$mark  = '';    // The variable of a SetEnvIf line.
+	$added = false;
+	$last  = static function ( string $pattern, int $end ) use ( &$lines ): int {
+		$found = preg_grep( $pattern, array_slice( $lines, 0, $end ) );
+		if ( ! $found ) {
+			throw new \RuntimeException( "no line like $pattern" );
+		}
+		return max( array_keys( $found ) );
+	};
+	foreach ( $steps as $step ) {
+		if ( false === strpos( $tab, '> step: ' . trim( (string) preg_replace( '/\s+/u', ' ', $step ) ) . "\n" ) ) {
+			throw new \RuntimeException( "the tab does not show this step: $step" );
+		}
+		$new  = explode( "\n", $step );
+		$text = array_shift( $new );
+		if ( $new ) {
+			$new = preg_grep( '/' . preg_quote( $bot, '/' ) . '/', $new );
+			if ( 1 !== count( $new ) || null === $at || false === strpos( $text, 'Keep only the lines of the bots that you want to let in.' ) ) {
+				throw new \RuntimeException( "not one line for $bot: $step" );
+			}
+			if ( 0 === strpos( $text, 'Add these lines directly above that RewriteRule.' ) ) {
+				array_splice( $lines, $at, 0, $new );
+			} elseif ( 0 === strpos( $text, 'Add these lines directly below it.' ) ) {
+				array_splice( $lines, $at + 1, 0, $new );
+			} else {
+				throw new \RuntimeException( "unknown place: $text" );
+			}
+			$added = true;
+		} elseif ( preg_match( '/^Open the file and go to line (\d+)\. (Find the first line below it that starts with RewriteRule\.|The word at its end is the name of a mark )/', $text, $found ) ) {
+			$at = $found[1] - 1;
+			if ( 0 === strpos( $found[2], 'The word' ) ) {
+				$mark = (string) preg_replace( '/^.*\s/', '', rtrim( $lines[ $at ] ) );
+				continue;
+			}
+			do {
+				if ( ! isset( $lines[ ++$at ] ) ) {
+					throw new \RuntimeException( 'no RewriteRule below the line' );
+				}
+			} while ( 0 !== strpos( ltrim( $lines[ $at ] ), 'RewriteRule' ) );
+		} elseif ( null !== $at && 0 === strpos( $text, 'Look at the last RewriteCond line above that RewriteRule. If OR is in the brackets at its end, take it out: [NC,OR] becomes [NC], and [OR] goes away.' ) ) {
+			$cond           = $last( '/^\s*RewriteCond\s/', $at );
+			$lines[ $cond ] = preg_replace( array( '/,OR\]\s*$/', '/\s*\[OR\]\s*$/' ), array( ']', '' ), $lines[ $cond ] );
+		} elseif ( '' !== $mark && 'Find the last line in the file that gives the same mark. It starts with SetEnvIf or BrowserMatch.' === $text ) {
+			$at = $last( '/^\s*(SetEnvIf|BrowserMatch).*\s' . preg_quote( $mark, '/' ) . '\s*$/', count( $lines ) );
+		} elseif ( ! preg_match( '/^(Make a copy of the file \.htaccess first\.|Save the file and open your home page\.|Load this tab again\.) /', $text ) ) {
+			throw new \RuntimeException( "unknown step: $text" );
+		}
+	}
+	if ( ! $added ) {
+		throw new \RuntimeException( 'the steps add no line' );
+	}
+	return implode( "\n", $lines );
+}
+
 // ---------------------------------------------------------------- Speed
 
 function quantile( array $values, float $q ): float {
@@ -524,6 +588,9 @@ function main( array $args ): int {
 		case 'texts': // plugin folder, folder with pages, WordPress folder
 			$verdict = judge_texts( $args[0], lines( __DIR__ . '/fix-steps.tsv' ), $args[1], $args[2] );
 			break;
+		case 'follow': // answer of the step "rule-steps", text of the tab, .htaccess, name of a bot
+			echo follow_steps( (array) ( json_decode( read( $args[0] ), true )['note'] ?? array() ), read( $args[1] ), read( $args[2] ), $args[3] );
+			return 0;
 		case 'plan': // url, address of the visitor, folder
 			write_speed_plan( ...$args );
 			return 0;

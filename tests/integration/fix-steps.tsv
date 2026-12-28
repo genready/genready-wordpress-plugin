@@ -5,8 +5,6 @@ all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rul
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Deny bad query strings
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	String filtering
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Enable advanced character string filter
-all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Comment protection
-all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Forbid proxy comment posting
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	nG firewall rules
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Show advanced options
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block user-agents
@@ -19,11 +17,12 @@ all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=block-a
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=block-and-allow-lists	Enter IP addresses
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=block-and-allow-lists	Enter user agents
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=block-and-allow-lists	Save settings
-all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Brute Force
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Dashboard
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Audit logs
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Locked IP addresses
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Permanent block list
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Unlock
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Unblock
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_tools&tab=visitor-lockout	Tools
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_tools&tab=visitor-lockout	Visitor lockout
 all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_tools&tab=visitor-lockout	Enable maintenance mode

@@ -36,7 +36,7 @@ test('a refused Googlebot: the tab shows the count, the error and the name of th
 	await login(page);
 	await openGenReady(page, 'bots');
 	await expect(refused(page).locator('.genready-bots__count')).toHaveText(COUNT);
-	await expect(refused(page)).toContainText('Googlebot got no page.');
+	await expect(refused(page)).toContainText('We saw no visit where Googlebot got a page.');
 	await expect(refused(page).getByText(/^Refused by:/)).toHaveText('Refused by: E2E Refuser');
 	await expect(page.getByRole('heading', { name: 'No visit yet' })).toHaveCount(0);
 	const { rows } = await (await helper(page)).bots();
@@ -111,7 +111,7 @@ test('without the must-use file the check works, and the tab says that it can mi
 	await tools.lockFiles(true);
 	await turnBotsOn(page);
 	expect(await tools.bots()).toMatchObject({ file: false, table: true, rows: [] });
-	await expect(tab(page).getByText('WordPress could not add our small file to wp-content/mu-plugins')).toBeVisible();
+	await expect(tab(page).getByText('Our small file is not in wp-content/mu-plugins')).toBeVisible();
 	await expect(tab(page).getByText('A plugin that starts earlier can refuse a bot without a count.')).toBeVisible();
 	expect((await visitAs('Googlebot')).status).toBe(403);
 	expect((await visitAs('Googlebot')).status).toBe(403);

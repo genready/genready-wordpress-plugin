@@ -111,11 +111,11 @@ server() {
 			SetHandler \"proxy:unix:/run/php/php$PHP-fpm.sock|fcgi://localhost\"
 		</FilesMatch>"
 		sudo a2dismod -qf 'php*' mpm_prefork mpm_worker
-		sudo a2enmod -q mpm_event proxy_fcgi rewrite remoteip headers expires || return 1
+		sudo a2enmod -q mpm_event proxy_fcgi rewrite remoteip headers expires setenvif access_compat || return 1
 	else
 		INI=/etc/php/$PHP/apache2/conf.d
 		sudo a2dismod -qf mpm_event mpm_worker
-		sudo a2enmod -q mpm_prefork "php$PHP" rewrite remoteip headers expires || return 1
+		sudo a2enmod -q mpm_prefork "php$PHP" rewrite remoteip headers expires setenvif access_compat || return 1
 	fi
 	echo 'Listen 127.0.0.1:80' | sudo tee /etc/apache2/ports.conf >/dev/null
 	sudo tee /etc/apache2/sites-available/site.conf >/dev/null <<-CONF
@@ -348,7 +348,7 @@ check_read_only() {
 	rest off || return 1
 	sudo chmod 555 "$ROOT/wp-content/mu-plugins"
 	rest on; got="$(kept) / $(bot 1 Googlebot) / counted $(counted)"
-	says read-only read-only "$got" 'table option event / 200 / counted 1' 'gap: WordPress could not add our small file to wp-content/mu-plugins, so the check starts together with your other plugins. *' 'clear: No refusal seen > Googlebot'
+	says read-only read-only "$got" 'table option event / 200 / counted 1' 'gap: Our small file is not in wp-content/mu-plugins, so the check starts together with your other plugins. *' 'clear: No refusal seen > Googlebot'
 	sudo chmod 755 "$ROOT/wp-content/mu-plugins"
 	rest off; rest on
 }
@@ -476,13 +476,21 @@ aios_log() {
 	lines=("$claude > We do not know which of its bots it was: Claude and ClaudeBot." "$claude > 3 times: refused" "$claude > by: $NAME, rule \"Blocked user agents\"" "$claude > This number comes from the log of $NAME. *"
 		"$LINE > 2 times: refused" "$LINE > by: $NAME, rule \"Block fake Googlebots\"" 'clear: No refusal seen > Bingbot' "limit: $NAME runs before WordPress. We read its log to fill the gap.*")
 	says aios-log log "$got" '403 403 403 / 403 403 / 403 / 200 / counted 1' "${lines[@]}"
+
+	# A rule that guards the login page is in the log too, but no bot needs that page. So the tab stays as it was.
+	step aios-login || return 1
+	got="$(bot 2 PerplexityBot /wp-login.php)"
+	step aios-login off || return 1
+	sleep 3
+	got="$got / in its log $(sql "SELECT COUNT(*) FROM $log WHERE event_type = 'rule_triggered' AND details LIKE '%Cookie based prevent bruteforce%'")"
+	says aios-login login "$got" '302 302 / in its log 2' "${lines[@]}" '!line: Your site refuses Perplexity*'
 	privacy
 	check_names $AIOS
 	sql "SET SESSION cte_max_recursion_depth = 5000;
 		INSERT INTO $log (network_id, site_id, username, ip, level, event_type, details, stacktrace, created, country_code)
 		WITH RECURSIVE seq (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 4980)
 		SELECT r.network_id, r.site_id, r.username, CONCAT('198.18.', n DIV 250, '.', n MOD 250), r.level, r.event_type, r.details, r.stacktrace, r.created, r.country_code
-		FROM seq JOIN (SELECT * FROM $log WHERE event_type = 'rule_triggered' ORDER BY id DESC LIMIT 1) AS r"
+		FROM seq JOIN (SELECT * FROM $log WHERE event_type = 'rule_triggered' AND details LIKE '%Block fake Googlebots%' ORDER BY id DESC LIMIT 1) AS r"
 	check_many aios-many $log "${lines[@]}"
 }
 job_aios() { on_site aios_modes; on_site aios_must_use; on_site aios_log; }
@@ -510,7 +518,69 @@ wordfence_inside() {
 	privacy
 	check_uninstall
 }
-job_wordfence() { on_site wordfence_inside; }
+job_wordfence() { on_site wordfence_inside; on_site htaccess; }
+
+# A wrong step in "How to fix" for .htaccess can stop a site or open it for every bot. So a real Apache reads the file
+# before and after the change. This is the site of the job with the least to do.
+#
+# htaccess_state <name of the tab>: three bots, and the bots in the warnings of the tab.
+htaccess_state() {
+	tab "$1" >/dev/null
+	echo "$(bot 1 ChatGPT-User) $(bot 1 PerplexityBot) $(bot 1 Claude-User), warning for $(sed -nE 's/^rule: A rule in \.htaccess can refuse ([^>]*) > .*/\1/p' "$DIR/tab-$1.txt" | LC_ALL=C sort -u | paste -sd'+')"
+}
+# htaccess_fix <id> <bots in the warnings before> <after> <lines of the file>: PerplexityBot may come in, the other two not.
+htaccess_fix() {
+	local id=$1 got changed=no file=$DIR/$1
+	{ echo "$4"; cat "$DIR/wordpress.txt"; } > "$file-before.txt"
+	sudo install -o www-data -g www-data -m 644 "$file-before.txt" "$ROOT/.htaccess"
+	got=$(htaccess_state "$id-before")
+	step rule-steps PerplexityBot
+	echo "$ANSWER" > "$file-steps.json"
+	if check follow "$file-steps.json" "$DIR/tab-$id-before.txt" "$file-before.txt" PerplexityBot > "$file-after.txt"; then
+		sudo install -o www-data -g www-data -m 644 "$file-after.txt" "$ROOT/.htaccess" && changed=yes
+	fi
+	verdict "$id" same "$got / changed: $changed / $(htaccess_state "$id-after"), visitor $(visits 2 browser $VISITOR)" \
+		"403 403 403, warning for $2 / changed: yes / 403 200 403, warning for $3, visitor 200 200" 'ChatGPT, Perplexity, Claude'
+}
+# The same file with an OR in the last condition too, as after a line was deleted by hand. One step is only for this. Apache
+# then refuses every visitor, also the administrator, so no tab opens: the steps are those of the file without this OR.
+htaccess_stray_or() {
+	local file=$DIR/htaccess-stray-or changed=no before
+	sed 's/Claude-User \[NC\]/Claude-User [NC,OR]/' "$DIR/htaccess-or-before.txt" > "$file-before.txt"
+	sudo install -o www-data -g www-data -m 644 "$file-before.txt" "$ROOT/.htaccess"
+	before=$(visits 1 browser $VISITOR)
+	if check follow "$DIR/htaccess-or-steps.json" "$DIR/tab-htaccess-or-before.txt" "$file-before.txt" PerplexityBot > "$file-after.txt"; then
+		sudo install -o www-data -g www-data -m 644 "$file-after.txt" "$ROOT/.htaccess" && changed=yes
+	fi
+	verdict htaccess-stray-or same "$(grep -c 'NC,OR' "$file-before.txt") to $(grep -c 'NC,OR' "$file-after.txt") lines with OR, changed: $changed / $(bot 1 ChatGPT-User) $(bot 1 PerplexityBot) $(bot 1 Claude-User), visitor $(visits 2 browser $VISITOR)" \
+		'3 to 2 lines with OR, changed: yes / 403 200 403, visitor 200 200' "a visitor got $before before the change; after it"
+}
+htaccess() {
+	local two='Claude (Claude-User)' three='Perplexity (PerplexityBot)' ua='RewriteCond %{HTTP_USER_AGENT}' env='SetEnvIfNoCase User-Agent'
+	site htaccess || return 1
+	sudo cat "$ROOT/.htaccess" > "$DIR/wordpress.txt"
+	htaccess_fix htaccess-or "ChatGPT+$two+$three" "ChatGPT+$two" "<IfModule mod_rewrite.c>
+		RewriteEngine On
+		$ua ChatGPT-User [NC,OR]
+		$ua PerplexityBot [NC,OR]
+		$ua Claude-User [NC]
+		RewriteRule .* - [F,L]
+		</IfModule>"
+	htaccess_stray_or
+	htaccess_fix htaccess-deny "ChatGPT, $two, and $three" "ChatGPT and $two" "$env \"(ChatGPT-User|PerplexityBot|Claude-User)\" bad_bot
+		Order Allow,Deny
+		Allow from all
+		Deny from env=bad_bot"
+	htaccess_fix htaccess-require "ChatGPT+$two+$three" "ChatGPT+$two" "$env \"ChatGPT-User\" bad_bot
+		$env \"PerplexityBot\" bad_bot
+		$env \"Claude-User\" bad_bot
+		<RequireAll>
+		Require all granted
+		Require not env bad_bot
+		</RequireAll>"
+	sudo install -o www-data -g www-data -m 644 "$DIR/wordpress.txt" "$ROOT/.htaccess"
+	privacy
+}
 
 # An early refusal goes to a file. A later normal visit makes Wordfence move the file to its table, at most each 8 seconds.
 # This makes normal visits until Wordfence has done it.
