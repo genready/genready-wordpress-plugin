@@ -71,6 +71,7 @@ function test_step( $step, $value ) {
 			must( '0' === ini_get( 'opcache.revalidate_freq' ), 'the settings of the test' );
 			must( 'fpm' !== $value || 'fpm-fcgi' === PHP_SAPI, 'PHP-FPM' );
 			return array(
+				'php'               => PHP_VERSION,
 				'sapi'              => PHP_SAPI,
 				'disable_functions' => ini_get( 'disable_functions' ),
 				'memory_limit'      => ini_get( 'memory_limit' ),
@@ -83,10 +84,13 @@ function test_step( $step, $value ) {
 		// The name of a plugin as WordPress knows it, and its version. The tab must show this name.
 		case 'plugin':
 			$plugin = must( get_plugins( '/' . $value ), "the plugin $value" );
-			return implode( ' ', array_intersect_key( reset( $plugin ), array_flip( array( 'Name', 'Version' ) ) ) );
-		// A line in the PHP log, to prove that the log works.
+			return reset( $plugin )['Name'] . ' version ' . reset( $plugin )['Version'];
+		// A line in the PHP log, and a warning for caught.php, to prove that both work.
 		case 'log':
 			error_log( $value );
+			GenReady\Bots\set_error_handler( static fn() => true );
+			trigger_error( $value );
+			restore_error_handler();
 			return null;
 
 		// "How to fix" for the first rule in .htaccess that can refuse this bot. The texts are those of the plugin.

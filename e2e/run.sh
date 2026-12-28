@@ -55,12 +55,10 @@ wait_for_host
 PG=
 PW=
 WATCH=
+MU_DIR=
 MIN_FILE="$LOG_DIR/memory-min-$$.txt"
 ABORT_FILE="$LOG_DIR/memory-abort-$$.txt"
 rm -f "$ABORT_FILE" "$ABORT_FILE.pw"
-# The check for refused bots writes a file into wp-content/mu-plugins. So the site gets a copy of our folder.
-MU_DIR=$(mktemp -d "$LOG_DIR/mu-plugins-XXXXXX")
-cp "$E2E_DIR/mu-plugins/"*.php "$MU_DIR/"
 
 stop_playground() {
 	if [ -n "$PG" ]; then kill -TERM -- "-$PG" 2>/dev/null || true; fi
@@ -104,7 +102,7 @@ on_exit() {
 		echo "host memory: the lowest available memory during the run was $(cat "$MIN_FILE") MB"
 	fi
 	rm -f "$MIN_FILE" "$ABORT_FILE.pw"
-	rm -rf "$MU_DIR"
+	if [ -n "$MU_DIR" ]; then rm -rf "$MU_DIR"; fi
 	if [ -f "$ABORT_FILE" ]; then
 		echo "ABORTED: host memory below $ABORT_MB MB ($(cat "$ABORT_FILE") MB available)" >&2
 		rm -f "$ABORT_FILE"
@@ -113,6 +111,11 @@ on_exit() {
 	exit "$status"
 }
 
+trap on_exit EXIT
+# The check for refused bots writes a file into wp-content/mu-plugins. So the site gets a copy of our folder.
+MU_DIR=$(mktemp -d "$LOG_DIR/mu-plugins-XXXXXX")
+cp "$E2E_DIR/mu-plugins/"*.php "$MU_DIR/"
+
 setsid npx -y @wp-playground/cli@3.1.57 server \
 	--port="$PORT" --php="$PHP_VERSION" --wp=latest --workers="${GENREADY_E2E_WORKERS:-1}" \
 	${GENREADY_E2E_SITE_URL:+--site-url="$GENREADY_E2E_SITE_URL"} \
@@ -120,7 +123,6 @@ setsid npx -y @wp-playground/cli@3.1.57 server \
 	--mount="$MU_DIR:/wordpress/wp-content/mu-plugins" \
 	--blueprint="$EFFECTIVE" >"$LOG" 2>&1 &
 PG=$!
-trap on_exit EXIT
 
 # Memory watchdog: records the lowest available memory, and stops Playground and the tests below ABORT_MB.
 # It also ends when the script is gone (for example after a SIGKILL, when on_exit cannot run).

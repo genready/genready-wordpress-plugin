@@ -54,9 +54,11 @@ jobs:
         with:
           persist-credentials: false
       - run: bash bin/build-zip.sh "$RUNNER_TEMP/dist"
-      - run: npm ci && npx playwright install chromium
+      - run: npm ci && npx playwright install --with-deps chromium
         working-directory: e2e
-      - run: bash e2e/run.sh "e2e/blueprints/$BLUEPRINT.json" "specs/$SPEC.spec.ts"
+      # Everybody can read this log. The mask leaves only published bot addresses and documentation addresses.
+      - run: bash e2e/run.sh "e2e/blueprints/$BLUEPRINT.json" "specs/$SPEC.spec.ts" 2>&1 | php tests/integration/check.php clean
+        shell: bash
         env:
           BLUEPRINT: ${{ matrix.blueprint }}
           SPEC: ${{ matrix.spec }}
@@ -68,7 +70,7 @@ jobs:
           GENREADY_E2E_SITE_URL: ${{ matrix.url }}
       - name: The end of the Playground log
         if: failure()
-        run: tail -n 60 e2e/test-results/playground-*.log
+        run: tail -n 60 e2e/test-results/playground-*.log | php tests/integration/check.php clean
 
   sites:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository

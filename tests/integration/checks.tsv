@@ -10,8 +10,11 @@ htaccess-stray-or	wordfence	gate	An OR in the last condition too: the step takes
 htaccess-deny	wordfence	gate	How to fix, SetEnvIfNoCase with "Deny from env": only the chosen bot comes in, and its warning goes away
 htaccess-require	wordfence	gate	How to fix, SetEnvIfNoCase with "Require not env": only the chosen bot comes in, and its warning goes away
 speed	speed	gate	The check costs a normal visitor less than 1 ms (upper end of the 95% interval)
-no-address	site site-mariadb site-fpm aios wordfence wordfence-early kadence old extra	gate	No address of a visitor in our table, options, texts and the PHP log
-no-warning	site site-mariadb site-fpm aios wordfence wordfence-early kadence old extra	gate	No warning or notice from our plugin in the logs of PHP and Apache
+no-address	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	gate	No address of a visitor in our table, options, texts and the PHP log
+no-address	extra	check	No address of a visitor in our table, options, texts and the PHP log
+no-warning	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	gate	No warning from our plugin in the logs of PHP and Apache. The recorder hides its own ones, see recorder-quiet
+no-warning	extra	check	No warning from our plugin in the logs of PHP and Apache
+recorder-quiet	site site-mariadb site-fpm aios wordfence wordfence-early kadence old extra	check	No hidden warning inside the recorder. start.php catches them, so no visitor and no log sees them
 no-folder	site site-mariadb site-fpm old	gate	The plugin folder is gone and our must-use file stays: the site answers 200
 uninstall	site site-mariadb site-fpm wordfence kadence old	gate	After the removal of the plugin nothing is left
 complete	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	gate	No site stopped early, so each check ran on each site

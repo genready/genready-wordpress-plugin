@@ -107,7 +107,7 @@ function flat( string $html ): string {
 function judge_says( string $tab, string $got, string $expected, array $wanted ): array {
 	$lines = array_filter( explode( "\n", $tab ) );
 	if ( ! preg_match( '/^tab: (on|off|unknown)$/m', $tab ) || ! $wanted ) {
-		return array( 'fail', 'the tab did not open' );
+		return array( 'fail', 'the tab did not open: ' . substr( trim( $tab ), 0, 300 ) );
 	}
 	if ( $got !== $expected ) {
 		return array( 'fail', "the visits gave '$got', wanted '$expected'" );
@@ -147,9 +147,18 @@ function judge_same( string $got, string $wanted, string $what ): array {
 
 // ---------------------------------------------------------------- Addresses and warnings
 
+/**
+ * What looks like an address. A version can have four numbers too, so the first line skips "Chrome/140.0.0.0" and
+ * "version 8.5.4.1". The name before the "/" must be a word of its own: in "/ip/192.0.2.1" and "http://192.0.2.1" the
+ * address counts.
+ */
+const ADDRESS = '~(?:(?<![\w./:-])[a-z][\w+-]*/|\bversion:?\s+)\d{1,3}(?:\.\d{1,3}){3}(?![\w.]*\w)(*SKIP)(*FAIL)
+	|(?<![\w.:])[0-9a-f:]*:[0-9a-f:.]+
+	|(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.]*\w)~ix';
+
 /** Every IPv4 and IPv6 address in a text. */
 function addresses( string $text ): array {
-	preg_match_all( '/(?<![\w.:])[0-9a-f:]*:[0-9a-f:.]+|(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.]*\w)/i', $text, $found );
+	preg_match_all( ADDRESS, $text, $found );
 	return array_values(
 		array_unique(
 			array_filter(
@@ -188,8 +197,8 @@ function judge_leaks( string $columns, string $rows, string $options, string $ta
 		}
 		$found = array_merge( $found, addresses( $value ) );
 	}
-	if ( ! $count || ! in_array( 'genready_bots_on', $names, true ) || '' === trim( $tabs ) ) {
-		return array( 'fail', "nothing to search: $count rows, options: " . implode( ', ', $names ) . ', text of the tab: ' . strlen( $tabs ) . ' bytes' );
+	if ( ! $count || ! in_array( 'genready_bots_on', $names, true ) || ! preg_match( '/^tab: (on|unknown)$/m', $tabs ) ) {
+		return array( 'fail', "nothing to search: $count rows, options: " . implode( ', ', $names ) . ', text of the tab: ' . substr( trim( $tabs ), 0, 200 ) );
 	}
 	$found = array_merge( $found, addresses( $rows ), addresses( $tabs ) );
 	foreach ( explode( "\n", $log ) as $line ) {
@@ -220,16 +229,36 @@ function judge_warnings( string $canary, string $log ): array {
 	return array( 'pass', count( $lines ) . ' lines in the logs of PHP and Apache (with the test message), none from GenReady' );
 }
 
+/** $caught: the lines of caught.php. $ran: "yes" when start.php came there. $canary: as in judge_warnings(). */
+function judge_quiet( string $canary, array $caught, string $ran ): array {
+	$others = array_values(
+		array_filter(
+			$caught,
+			static function ( $line ) use ( $canary ) {
+				return '' === $canary || false === strpos( $line, $canary );
+			}
+		)
+	);
+	if ( count( $others ) === count( $caught ) || 'yes' !== $ran ) {
+		return array( 'fail', 'caught.php does not work: ' . ( 'yes' === $ran ? 'the test message is not there' : 'start.php did not come there' ) );
+	}
+	if ( $others ) {
+		return array( 'fail', count( $others ) . ' warnings inside the recorder: ' . implode( ' // ', array_slice( array_unique( $others ), 0, 3 ) ) );
+	}
+	return array( 'pass', 'no warning inside the recorder (the test message is there)' );
+}
+
 /** Known addresses stay in the results: published ones of the bots, documentation and private ones. Every other one gets a word. */
 function mask( string $text ): string {
-	$data  = published();
-	$known = array_merge( array( '192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '198.18.0.0/15', '10.0.0.0/8', '127.0.0.0/8' ), ...array_values( $data['lists'] ) );
-	foreach ( addresses( $text ) as $address ) {
-		if ( ! IpRanges::contains( $known, $address ) ) {
-			$text = str_replace( $address, '<address>', $text );
-		}
-	}
-	return $text;
+	static $known = null;
+	$known = $known ?? array_merge( array( '192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '198.18.0.0/15', '10.0.0.0/8', '127.0.0.0/8', '2001:db8::/32' ), ...array_values( published()['lists'] ) );
+	return (string) preg_replace_callback(
+		ADDRESS,
+		static function ( array $found ) use ( $known ): string {
+			return array() === addresses( $found[0] ) || IpRanges::contains( $known, $found[0] ) ? $found[0] : '<address>';
+		},
+		$text
+	);
 }
 
 // ---------------------------------------------------------------- The names in "How to fix"
@@ -585,6 +614,9 @@ function main( array $args ): int {
 		case 'warnings': // test message, logs...
 			$verdict = judge_warnings( $args[0], implode( "\n", array_map( __NAMESPACE__ . '\read', array_slice( $args, 1 ) ) ) );
 			break;
+		case 'quiet': // test message, lines of caught.php, whether start.php came there
+			$verdict = judge_quiet( $args[0], lines( $args[1] ), $args[2] );
+			break;
 		case 'texts': // plugin folder, folder with pages, WordPress folder
 			$verdict = judge_texts( $args[0], lines( __DIR__ . '/fix-steps.tsv' ), $args[1], $args[2] );
 			break;
@@ -599,6 +631,11 @@ function main( array $args ): int {
 			break;
 		case 'result': // folder, id, state, evidence
 			add_result( ...$args );
+			return 0;
+		case 'clean': // standard input: the log of a job, which everybody can read
+			while ( false !== ( $line = fgets( STDIN ) ) ) {
+				echo mask( $line );
+			}
 			return 0;
 		case 'mask': // folder
 			foreach ( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $args[0], \FilesystemIterator::SKIP_DOTS ) ) as $file ) {

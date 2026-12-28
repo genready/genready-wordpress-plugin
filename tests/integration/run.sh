@@ -12,9 +12,16 @@
 set -uo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "This script changes Apache and MySQL. It runs in GitHub Actions only." >&2; exit 2; }
 
+HERE=$(cd "$(dirname "$0")" && pwd)
+# Everybody can read the log of a job. So all output of this script goes through the mask for addresses.
+if [ "${MASKED:-}" != yes ]; then
+	MASKED=yes bash "$HERE/run.sh" "$@" 2>&1 | php "$HERE/check.php" clean
+	codes=("${PIPESTATUS[@]}")
+	exit $((codes[0] ? codes[0] : codes[1]))
+fi
+
 JOB=$1
 ZIP=$2
-HERE=$(cd "$(dirname "$0")" && pwd)
 RESULTS=$HERE/../../results
 OUT=$RESULTS/$JOB
 ROOT=/var/www/site          # No path has our name in it: each log line with "genready" must be from the plugin.
@@ -31,6 +38,7 @@ mkdir -p "$OUT" && OUT=$(cd "$OUT" && pwd)
 
 # What the jobs change. Default: the newest WordPress, PHP as a module of Apache, MySQL of the runner.
 FPM=no; DATABASE=mysql; WORDPRESS=latest; OFF=
+NONCE=; NAME=; ANSWER=; PRIVACY=
 case $JOB in
 	site-mariadb) DATABASE=mariadb ;;
 	site-fpm) FPM=yes ;;
@@ -94,23 +102,40 @@ database() {
 	sudo mysql -e "CREATE DATABASE site; CREATE USER site@'%' IDENTIFIED BY 'site'; CREATE USER site@localhost IDENTIFIED BY 'site'; GRANT ALL ON site.* TO site@'%'; GRANT ALL ON site.* TO site@localhost;"
 }
 
+# The PHP of the web server can have another version than the one of the command line. Sets $PHP.
+web_php() {
+	local line; line=$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')
+	if [ "$JOB" = old ]; then
+		PHP=7.4
+	elif [ "$FPM" = yes ]; then
+		PHP=$(for file in /etc/php/*/fpm; do [ -d "$file" ] && basename "$(dirname "$file")"; done | sort -V | tail -n 1)
+	else
+		PHP=$(for file in /etc/apache2/mods-available/php*.load; do [ -e "$file" ] && basename "$file" .load; done | sed 's/^php//' | sort -V | tail -n 1)
+	fi
+	clock "PHP: ${PHP:-none} for the web server, $line for the command line"
+	[ -n "$PHP" ]
+}
+
 server() {
-	local phar=https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar handler=
+	local phar=https://github.com/wp-cli/wp-cli/releases/download/v3.0.1/wp-cli-3.0.1.phar handler= file
 	packages || return 1
 	clock 'packages are here'
-	PHP=$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')
+	web_php || return 1
 	curl -fsSLo /tmp/wp.phar "$phar" || return 1
 	echo "$(curl -fsSL "$phar.sha256" | cut -d' ' -f1)  /tmp/wp.phar" | sha256sum -c - || return 1
 	sudo install -m 755 /tmp/wp.phar /usr/local/bin/wp
 	echo "127.0.0.1 $HOST" | sudo tee -a /etc/hosts >/dev/null
 	sudo install -d -o www-data -g www-data "$ROOT" "$LOGS" /var/test /tmp/www
 	sudo install -m 644 "$ZIP" /tmp/www/plugin.zip
+	for file in /etc/apache2/mods-enabled/php*.load; do
+		[ -e "$file" ] && sudo a2dismod -qf "$(basename "$file" .load)"
+	done
 	if [ "$FPM" = yes ]; then
 		INI=/etc/php/$PHP/fpm/conf.d
 		handler="<FilesMatch \"\\.php\$\">
 			SetHandler \"proxy:unix:/run/php/php$PHP-fpm.sock|fcgi://localhost\"
 		</FilesMatch>"
-		sudo a2dismod -qf 'php*' mpm_prefork mpm_worker
+		sudo a2dismod -qf mpm_prefork mpm_worker
 		sudo a2enmod -q mpm_event proxy_fcgi rewrite remoteip headers expires setenvif access_compat || return 1
 	else
 		INI=/etc/php/$PHP/apache2/conf.d
@@ -141,7 +166,7 @@ server() {
 	php_ini || return 1
 	sudo -u www-data env HOME=/tmp/www wp core download --version="$WORDPRESS" --path=/tmp/www/core --quiet || return 1
 	{
-		php -v | head -1; apache2 -v | head -1
+		apache2 -v | head -1
 		sudo mysql -Ne 'SELECT CONCAT("Database ", VERSION())'
 		sudo -u www-data env HOME=/tmp/www wp core version --path=/tmp/www/core | sed 's/^/WordPress /'
 	} > "$OUT/versions.txt"
@@ -152,7 +177,7 @@ server() {
 
 # site <name> [plugin]: a new WordPress with an empty database, GenReady, and one other plugin. The check is on.
 site() {
-	SITE=$1; DIR=$OUT/$SITE; mkdir -p "$DIR"
+	SITE=$1; DIR=$OUT/$SITE; PRIVACY=; mkdir -p "$DIR"
 	clock "site $SITE"
 	sudo find "$ROOT" /var/test -mindepth 1 -delete
 	sudo find "$LOGS" -type f -exec truncate -s 0 {} +
@@ -166,17 +191,21 @@ site() {
 		wp config set WP_DEBUG_DISPLAY false --raw --quiet &&
 		wp config set WP_DEBUG_LOG "$LOGS/php.log" --quiet &&
 		wp core install --url="$URL" --title=Test --admin_user=admin --admin_password=password --admin_email="admin@$HOST" --skip-email --quiet || return 1
-	sudo install -o www-data -g www-data -m 644 "$HERE/site.php" "$ROOT/site.php"
+	sudo install -o www-data -g www-data -m 644 "$HERE/site.php" "$HERE/caught.php" "$ROOT/"
+	# Not in the speed test: it measures the plugin alone.
+	[ "$SITE" = speed ] || sudo sed -i "/stop editing/i require '$ROOT/caught.php';" "$ROOT/wp-config.php"
 	step permalinks || return 1
 	wp plugin install /tmp/www/plugin.zip --activate --quiet || return 1
 	if [ -n "${2:-}" ]; then
 		wp plugin install "$2" --activate --quiet || return 1
 		step plugin "$2" || return 1
 		echo "$ANSWER" | sed -E 's/.*"note":"([^"]*)".*/\1/' >> "$OUT/versions.txt"
-		NAME=$(tail -n 1 "$OUT/versions.txt" | sed 's/ [^ ]*$//')   # Without the version.
+		NAME=$(tail -n 1 "$OUT/versions.txt" | sed 's/ version [^ ]*$//')
 	fi
-	[ "$FPM" = yes ] && { step state fpm || return 1; }
-	step state && login && rest on && [ "$(kept)" = 'file table option event' ]
+	step state "$([ "$FPM" = yes ] && echo fpm)" || return 1
+	[[ $ANSWER == *"\"php\":\"$PHP."* ]] || { echo "The web server does not run PHP $PHP."; return 1; }
+	echo "$ANSWER" | sed -E 's/.*"php":"([^"]*)".*/PHP \1/' >> "$OUT/versions.txt"
+	login && rest on && [ "$(kept)" = 'file table option event' ]
 }
 
 # step <name> [value]: one step of site.php, as the administrator, through Apache. The answer goes to $ANSWER.
@@ -189,7 +218,27 @@ step() {
 }
 # admin <curl arguments>: a request of the browser of the administrator.
 admin() { curl -s -m 90 -b "$COOKIES" -A "$(check agent browser)" -H "X-Test-Ip: $VISITOR" "$@"; }
-login() { step login && NONCE=$(admin "$URL/wp-admin/admin-ajax.php?action=rest-nonce") && [[ $NONCE =~ ^[0-9a-f]{10}$ ]]; }
+# Follows redirects on the test site. The site has no HTTPS, so a redirect to a page of a vendor (https) stops here.
+FOLLOW=(-L --max-redirs 5 --proto-redir =http)
+# page <file> <path>: a page of the admin as it is, without redirects. Prints the seconds. An answer that is not 200 leaves no
+# page: the file, and the log of the job, then say the status and where the answer points to.
+page() {
+	local code seconds target
+	rm -f "$1"
+	read -r code seconds target <<<"$(admin -o "$1" -w '%{http_code} %{time_total} %{redirect_url}' "$URL/wp-admin/$2")"
+	if [ "$code" != 200 ]; then
+		echo "wp-admin/$2: status ${code:-none}, Location: $(sed -E 's#^https?://[^/]*##' <<<"${target:-none}")" | tee "$1" | tee -a "$DIR/steps.txt" >&2
+	fi
+	echo "${seconds:-0}"
+}
+login() {
+	step login || return 1
+	# Some plugins send the first visit of the administrator to a welcome page. This visit takes that.
+	admin "${FOLLOW[@]}" -o /dev/null "$URL/wp-admin/"
+	page /tmp/nonce.txt 'admin-ajax.php?action=rest-nonce' >/dev/null
+	NONCE=$(cat /tmp/nonce.txt)
+	[[ $NONCE =~ ^[0-9a-f]{10}$ ]]
+}
 # rest <on|off>: the button of the tab. The answer goes to $ANSWER.
 rest() {
 	ANSWER=$(admin -X POST -H "X-WP-Nonce: $NONCE" "$URL/wp-json/genready/v1/bots/$1")
@@ -210,7 +259,7 @@ counted() { sql "SELECT COALESCE(SUM(visits), 0) FROM $TABLE WHERE ${1:-1}"; }
 
 # tab <name>: saves what the tab says as $DIR/tab-<name>.txt. Prints the seconds.
 tab() {
-	admin -o /tmp/tab.html -w '%{time_total}' "$URL/wp-admin/options-general.php?page=genready&tab=bots"
+	page /tmp/tab.html 'options-general.php?page=genready&tab=bots'
 	check flat /tmp/tab.html > "$DIR/tab-$1.txt"
 }
 # says <id> <name of the tab> <answers of the visits> <wanted answers> <wanted lines...>
@@ -241,6 +290,7 @@ traces() {
 
 # Gate: no address in our table, options, texts or the PHP log. Call it while the check is on and has counts.
 privacy() {
+	PRIVACY=done
 	sql "SELECT * FROM $TABLE" > "$DIR/rows.txt"
 	sql "SELECT CONCAT(name, '\t', REPLACE(REPLACE(value, '\n', ' '), '\t', ' ')) FROM (SELECT option_name AS name, option_value AS value FROM wp_options UNION ALL SELECT meta_key, meta_value FROM wp_usermeta) AS all_values WHERE name LIKE '%genready%'" > "$DIR/options.txt"
 	sudo cat "$LOGS/php.log" > "$DIR/php-log.txt"
@@ -253,12 +303,18 @@ finish() {
 	sudo cat "$LOGS/php.log" > "$DIR/php-log.txt"
 	sudo cat "$LOGS/apache.log" > "$DIR/apache-log.txt"
 	verdict no-warning warnings "test message of $SITE" "$DIR/php-log.txt" "$DIR/apache-log.txt"
+	sudo cat /var/test/caught.txt > "$DIR/caught.txt"
+	verdict recorder-quiet quiet "test message of $SITE" "$DIR/caught.txt" "$(sudo test -e /var/test/quiet-start.php && echo yes)"
 	tail -n 200 "$DIR/php-log.txt" > /tmp/tail && cp /tmp/tail "$DIR/php-log.txt"
 	sudo cat "$ROOT/.htaccess" > "$DIR/htaccess.txt"
 }
-# on_site <function>: runs the tests of one site.
+# on_site <function>: runs the tests of one site. When a step of the other plugin fails, the search for addresses still runs.
 on_site() {
 	if "$1"; then result complete pass 'all steps'; else result complete fail "$1 stopped early, see the log of the job"; fi
+	if [ "$PRIVACY" != done ]; then
+		rest on; bot 1 bingbot; tab after-stop >/dev/null
+		privacy
+	fi
 	finish
 }
 
@@ -307,7 +363,7 @@ check_many() {
 check_names() {
 	local page pages=/tmp/pages-$1; mkdir -p "$pages"
 	while read -r page; do
-		admin -L -o "$pages/$(sed -E 's/[^a-zA-Z0-9]+/-/g' <<<"$page").html" "$URL/wp-admin/$page"
+		admin "${FOLLOW[@]}" -o "$pages/$(sed -E 's/[^a-zA-Z0-9]+/-/g' <<<"$page").html" "$URL/wp-admin/$page"
 	done < <(awk -F'\t' -v plugin="$1" '$1 == plugin { print $2 }' "$HERE/fix-steps.tsv" | sort -u)
 	verdict "names-$1" texts "$1" "$pages" "$ROOT"
 }
@@ -374,8 +430,13 @@ check_low_memory() {
 
 # The weekly event, now. It loads the published lists from genready.ai, the only request to the outside.
 check_lists() {
+	local date=
 	admin -o /dev/null "$URL/wp-cron.php"
-	local date; date=$(sql "SELECT option_value FROM wp_options WHERE option_name = 'genready_bot_lists'" | grep -oE '"[0-9]{4}-[0-9]{2}-[0-9]{2}"')
+	for _ in $(seq 30); do   # With PHP-FPM the answer comes before the event runs.
+		date=$(sql "SELECT option_value FROM wp_options WHERE option_name = 'genready_bot_lists'" | grep -oE '"[0-9]{4}-[0-9]{2}-[0-9]{2}"')
+		[ -n "$date" ] && break
+		sleep 1
+	done
 	verdict lists same "${date:+lists with a date} / $(kept)" 'lists with a date / file table option event' "weekly event ${date:-without lists}"
 }
 

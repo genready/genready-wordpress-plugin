@@ -50,10 +50,10 @@ test('the same name from another address: only the line "could not confirm" grow
 	await login(page);
 	await openGenReady(page, 'bots');
 	await expect(tab(page).getByText('used the name of a bot')).toHaveCount(0);
-	expect((await visitAs('Googlebot', '/', '8.8.8.8')).status).toBe(403);
+	expect((await visitAs('Googlebot', '/', '203.0.113.9')).status).toBe(403);
 	await openGenReady(page, 'bots');
 	await expect(unconfirmed('1 visit')).toBeVisible();
-	expect((await visitAs('Googlebot', '/', '8.8.8.8')).status).toBe(403);
+	expect((await visitAs('Googlebot', '/', '203.0.113.9')).status).toBe(403);
 	await openGenReady(page, 'bots');
 	await expect(unconfirmed('2 visits')).toBeVisible();
 	await expect(refused(page).locator('.genready-bots__count')).toHaveText(COUNT);
