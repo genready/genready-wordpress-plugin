@@ -22,7 +22,7 @@ class ReportTest extends ReportTestCase {
 	public function test_a_quiet_site_has_every_key(): void {
 		$data = $this->data();
 		$this->assertSame(
-			array( 'available', 'on', 'mode', 'problem', 'visits', 'refused', 'training', 'on_purpose', 'clear', 'unread', 'none', 'no_list', 'unsure', 'server_errors', 'rules', 'rules_readable', 'rules_incomplete', 'early', 'proxy', 'caches', 'unconfirmed', 'low_memory', 'failed' ),
+			array( 'available', 'on', 'mode', 'problem', 'counted_since', 'visits', 'refused', 'training', 'on_purpose', 'clear', 'unread', 'none', 'no_list', 'unsure', 'server_errors', 'rules', 'rules_readable', 'rules_incomplete', 'early', 'proxy', 'caches', 'unconfirmed', 'low_memory', 'failed' ),
 			array_keys( $data )
 		);
 		$this->assertSame( array( true, true, 'early', '', 0 ), array( $data['available'], $data['on'], $data['mode'], $data['problem'], $data['visits'] ) );
@@ -58,7 +58,33 @@ class ReportTest extends ReportTestCase {
 		$this->visits( 'Googlebot', 5 );
 		$this->refusals( 'ChatGPT-User', 2, 'alpha', array( 'path' => '/a' ) );
 		$this->data();
-		$this->assertCount( 3, $this->db->statements, 'Delete, totals, and the pages of one line.' );
+		$this->assertCount( 4, $this->db->statements, 'Delete, totals, the first day, and the pages of one line.' );
+	}
+
+	public function test_counted_since_names_the_first_day_inside_the_window(): void {
+		$this->visits( 'Googlebot', 5, array( 'day' => '2026-12-26' ) );
+		$this->visits( 'Googlebot', 5 );
+		$this->assertSame( strtotime( '2026-12-26 00:00:00 UTC' ), $this->data()['counted_since'] );
+	}
+
+	public function test_counted_since_includes_the_first_day_of_the_window(): void {
+		$this->visits( 'Googlebot', 5, array( 'day' => '2026-12-21' ) );
+		$this->assertSame( self::SINCE, $this->data()['counted_since'] );
+	}
+
+	public function test_counted_since_is_empty_when_the_counts_go_back_further(): void {
+		$this->visits( 'Googlebot', 5 );
+		$this->counted_long_ago();
+		$this->assertSame( 0, $this->data()['counted_since'] );
+	}
+
+	public function test_counted_since_is_empty_without_a_count(): void {
+		$this->assertSame( 0, $this->data()['counted_since'], 'Nothing was counted.' );
+		$this->visits( 'Googlebot', 5 );
+		$this->db->fail_on = 'SELECT bot';
+		$this->assertSame( 0, $this->data()['counted_since'], 'The counts cannot be read.' );
+		$this->check->on = false;
+		$this->assertSame( 0, $this->data()['counted_since'], 'The check is off.' );
 	}
 
 	public function test_the_file_and_log_checks_run_while_the_check_is_off(): void {

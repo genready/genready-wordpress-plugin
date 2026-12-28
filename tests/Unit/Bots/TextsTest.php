@@ -1,0 +1,140 @@
+<?php
+namespace GenReady\Tests\Unit\Bots;
+
+use Brain\Monkey;
+use GenReady\Bots\Texts;
+use GenReady\Tests\Fixtures\BotsScreen;
+use PHPUnit\Framework\TestCase;
+
+require_once dirname( __DIR__, 2 ) . '/fixtures/bots-screen.php';
+
+class TextsTest extends TestCase {
+	use BotsScreen;
+
+	protected function setUp(): void {
+		parent::setUp();
+		Monkey\setUp();
+		$this->stub_texts();
+	}
+
+	protected function tearDown(): void {
+		Monkey\tearDown();
+		parent::tearDown();
+	}
+
+	public function test_a_status_has_words_first_and_the_code_in_brackets(): void {
+		$this->assertSame( 'refused (error 403: access forbidden)', Texts::status( 403, false ) );
+		$this->assertSame( 'refused (error 401: login required)', Texts::status( 401, false ) );
+		$this->assertSame( 'told to slow down (error 429: too many requests)', Texts::status( 429, false ) );
+		$this->assertSame( 'refused (error 451: unavailable for legal reasons)', Texts::status( 451, false ) );
+		$this->assertSame( 'told to come back later (error 503: service unavailable)', Texts::status( 503, true ) );
+		$this->assertSame( 'refused', Texts::status( null, false ) );
+		$this->assertSame( 'refused (error 418)', Texts::status( 418, false ) );
+	}
+
+	public function test_refusals_come_with_the_total_when_we_know_it(): void {
+		$this->assertSame( '230 of 2,130 visits: refused (error 403: access forbidden)', Texts::refusals( $this->screen_line() ) );
+		$this->assertSame( '1 of 1 visit: refused (error 403: access forbidden)', Texts::refusals( $this->screen_line( array( 'refused' => 1, 'total' => 1 ) ) ) );
+		$this->assertSame( '1,230 times: refused', Texts::refusals( $this->screen_line( array( 'refused' => 1230, 'total' => null, 'status' => null ) ) ) );
+		$this->assertSame( '1 time: refused', Texts::refusals( $this->screen_line( array( 'refused' => 1, 'total' => null, 'status' => null ) ) ) );
+	}
+
+	public function test_a_cause_names_the_plugin_and_its_rule(): void {
+		$this->assertSame( 'Alpha Shield', Texts::cause( $this->screen_cause( 'alpha', 'Alpha Shield' ) ) );
+		$this->assertSame( 'AIOS, rule "Block fake Googlebots"', Texts::cause( $this->screen_cause( 'all-in-one-wp-security-and-firewall', 'AIOS', 'Block fake Googlebots' ) ) );
+		$this->assertSame( 'Wordfence, reason "Blocked by country"', Texts::cause( $this->screen_cause( 'wordfence', 'Wordfence', 'Blocked by country' ) ) );
+		$this->assertSame( 'WordPress, your theme or a plugin that we could not name', Texts::cause( $this->screen_cause( '', '' ) ) );
+	}
+
+	public function test_a_number_from_a_log_says_where_it_comes_from(): void {
+		$early = array( $this->screen_tool( array( 'log_since' => $this->now - 2 * 86400 ) ) );
+		$by    = array( $this->screen_cause( 'alpha', 'Alpha Shield' ), $this->screen_cause( 'wordfence', 'Wordfence Security' ) );
+		$this->assertSame( '', Texts::from_log( $this->screen_line(), $early ) );
+		$all = Texts::from_log( $this->screen_line( array( 'by' => $by, 'from_log' => 230 ) ), $early );
+		$this->assertStringContainsString( 'This number comes from the log of Wordfence Security', $all );
+		$this->assertStringContainsString( 'login page', $all );
+		$this->assertStringContainsString( 'The log starts on 25 December.', $all );
+		$part = Texts::from_log( $this->screen_line( array( 'by' => $by, 'from_log' => 30 ) ), array() );
+		$this->assertStringContainsString( '30 of these come from the log of Wordfence Security', $part );
+		$this->assertStringNotContainsString( 'starts on', $part );
+	}
+
+	public function test_each_part_that_failed_has_words(): void {
+		$parts = array( 'check', 'counts', 'early', 'wordfence_log', 'aios_log', 'lines', 'rules', 'caches', 'new_part' );
+		$texts = array_map( array( Texts::class, 'failed' ), $parts );
+		$this->assertCount( count( $parts ), array_unique( $texts ) );
+		foreach ( $texts as $i => $text ) {
+			$this->assertStringStartsWith( 'We could not check ', $text );
+			$this->assertStringNotContainsString( '_', $text );
+		}
+	}
+
+	public function test_an_early_firewall_without_a_log_is_a_gap(): void {
+		$gap = Texts::gaps( $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'log_read' => false ) ) ) ) ) );
+		$this->assertCount( 1, $gap );
+		$this->assertStringContainsString( 'Wordfence Security runs before WordPress', $gap[0] );
+		$this->assertSame( array(), Texts::gaps( $this->screen_data( array( 'early' => array( $this->screen_tool() ) ) ) ) );
+	}
+
+	public function test_an_unknown_early_tool_shows_its_file_name(): void {
+		$gap = Texts::gaps( $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'slug' => '', 'name' => '', 'file' => 'guard.php', 'log_read' => false ) ) ) ) ) );
+		$this->assertStringContainsString( 'A firewall or another tool runs before WordPress (file guard.php)', $gap[0] );
+	}
+
+	public function test_early_jetpack_is_no_gap(): void {
+		foreach ( array( 'jetpack', 'jetpack-protect' ) as $slug ) {
+			$data = $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'slug' => $slug, 'log_read' => false ) ) ) ) );
+			$this->assertSame( array(), Texts::gaps( $data ) );
+			$this->assertStringNotContainsString( 'log', implode( ' ', Texts::limits( $data ) ) );
+		}
+	}
+
+	public function test_learning_mode_is_a_gap_and_never_a_zero(): void {
+		$gap = Texts::gaps( $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'log_read' => false, 'learning' => true ) ) ) ) ) );
+		$this->assertCount( 1, $gap );
+		$this->assertStringContainsString( 'learning mode', $gap[0] );
+		$this->assertDoesNotMatchRegularExpression( '/\b0\b|refused nobody/', $gap[0] );
+	}
+
+	public function test_what_hides_a_refusal_is_a_gap(): void {
+		foreach ( array( 'early', 'wordfence_log', 'aios_log' ) as $part ) {
+			$this->assertSame( array( Texts::failed( $part ) ), Texts::gaps( $this->screen_data( array( 'failed' => array( $part ) ) ) ) );
+		}
+		$this->assertCount( 1, Texts::gaps( $this->screen_data( array( 'mode' => 'late' ) ) ) );
+		$this->assertCount( 1, Texts::gaps( $this->screen_data( array( 'low_memory' => true ) ) ) );
+		$this->assertSame( array(), Texts::gaps( $this->screen_data( array( 'on' => false, 'mode' => 'late', 'low_memory' => true ) ) ), 'They say something about counts only.' );
+	}
+
+	public function test_refusals_behind_a_proxy_are_a_gap(): void {
+		$proxy = array( array( 'slug' => 'all-in-one-wp-security-and-firewall', 'name' => 'AIOS', 'count' => 1040 ) );
+		$gap   = Texts::gaps( $this->screen_data( array( 'proxy' => $proxy ) ) );
+		$this->assertStringContainsString( 'AIOS refused 1,040 visits', $gap[0] );
+		$this->assertStringContainsString( 'IP address detection settings', $gap[0] );
+		$proxy[0]['slug'] = 'wordfence';
+		$this->assertStringContainsString( 'How does Wordfence get IPs', Texts::gaps( $this->screen_data( array( 'proxy' => $proxy ) ) )[0] );
+	}
+
+	public function test_the_limits_name_the_log_and_the_cache(): void {
+		$limits = Texts::limits(
+			$this->screen_data(
+				array(
+					'early'  => array( $this->screen_tool( array( 'log_since' => $this->now ) ) ),
+					'caches' => array( 'WP Rocket' ),
+				)
+			)
+		);
+		$text   = implode( "\n", $limits );
+		$this->assertStringContainsString( 'We read its log to fill the gap. The log starts on 27 December.', $text );
+		$this->assertStringContainsString( 'WP Rocket answers many visits from its cache', $text );
+		$this->assertStringContainsString( 'your host or by Cloudflare', $text );
+		$empty = Texts::limits( $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'log_empty' => true ) ) ) ) ) );
+		$this->assertStringContainsString( 'Its log has no entry yet.', implode( "\n", $empty ) );
+	}
+
+	public function test_the_period_is_true(): void {
+		$this->assertSame( 'Last 7 days', Texts::period( $this->screen_data( array( 'visits' => 3 ) ) ) );
+		$this->assertSame( 'Since 26 December', Texts::period( $this->screen_data( array( 'visits' => 3, 'counted_since' => $this->now - 86400 ) ) ) );
+		$this->assertSame( '', Texts::period( $this->screen_data() ), 'Nothing was counted, so there is no period.' );
+		$this->assertSame( '', Texts::period( $this->screen_data( array( 'on' => false, 'visits' => 3 ) ) ) );
+	}
+}

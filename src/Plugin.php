@@ -7,12 +7,14 @@
 
 namespace GenReady;
 
+use GenReady\Admin\BotsRest;
 use GenReady\Admin\FixCards;
 use GenReady\Admin\Page;
 use GenReady\Admin\Reports;
 use GenReady\Admin\Rest;
 use GenReady\Api\Client;
 use GenReady\Bots\Check;
+use GenReady\Bots\EarlyFile;
 use GenReady\Connection\ApiKey;
 use GenReady\Compat\Caches;
 use GenReady\Compat\SeoPlugins;
@@ -147,6 +149,12 @@ final class Plugin {
 		);
 		$rest    = new Rest( $this->store, $client, $this->oauth, $api_key, $site_setup, $meta_tag, $caches, $reports, $cards, $this->scans, $account );
 		add_action( 'rest_api_init', array( $rest, 'register' ) );
+		add_action(
+			'rest_api_init',
+			static function () {
+				( new BotsRest( Check::create(), EarlyFile::create() ) )->register();
+			}
+		);
 		( new Page( $this->store, $reports, $cards, $this->scans ) )->register();
 	}
 

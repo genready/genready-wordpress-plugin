@@ -14,13 +14,19 @@ use GenReady\Fixes\JsonLdFix;
 use GenReady\Fixes\LlmsTxtFix;
 use GenReady\Fixes\RobotsFix;
 use GenReady\Onboarding\AnonymousScans;
+use GenReady\Tests\Fixtures\BotsScreen;
 use PHPUnit\Framework\TestCase;
 
 require_once dirname( __DIR__ ) . '/fixtures/doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/fix-doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/rest-doubles.php';
+require_once dirname( __DIR__ ) . '/fixtures/bots-screen.php';
 
 class PageTest extends TestCase {
+	use BotsScreen;
+
+	/** @var int How often the page read the data of the tab "AI bots". */
+	private $bots_reads = 0;
 	/** @var array */
 	private $options = array();
 	/** @var array */
@@ -111,7 +117,11 @@ class PageTest extends TestCase {
 					return array();
 				}
 			},
-			$scans
+			$scans,
+			function (): array {
+				++$this->bots_reads;
+				return $this->screen_data();
+			}
 		);
 	}
 
@@ -569,6 +579,37 @@ class PageTest extends TestCase {
 		$this->store->save( array( 'method' => 'api_key', 'api_key' => 'gr_live_abcdefghijklmnop', 'domain_id' => 'd1' ) );
 		$this->page()->enqueue( 'settings_page_genready' );
 		$this->assertNotContains( 'genready-onboarding', $this->scripts );
+	}
+
+	public function test_the_bots_tab_works_with_and_without_a_connection(): void {
+		Monkey\Functions\when( 'number_format_i18n' )->alias( 'number_format' );
+		Monkey\Functions\when( 'wp_sprintf' )->alias( function ( $pattern, $list ) { return implode( ', ', $list ); } );
+		foreach ( array( false, true ) as $connected ) {
+			if ( $connected ) {
+				$this->store->save( array( 'method' => 'api_key', 'api_key' => 'gr_live_abcdefghijklmnop', 'domain_id' => 'd1' ) );
+			}
+			$this->scripts    = array();
+			$this->bots_reads = 0;
+			$html             = $this->render( array( 'tab' => 'bots' ), true );
+			$this->assertStringContainsString( 'tab=bots" class="nav-tab nav-tab-active" aria-current="page">AI bots</a>', $html );
+			$this->assertStringContainsString( 'id="genready-bots"', $html );
+			$this->assertStringNotContainsString( 'genready-scan-form', $html );
+			$this->assertContains( 'genready-bots', $this->scripts );
+			$this->assertSame( 1, $this->bots_reads );
+			$this->assertSame( array(), $this->client->requests, 'The tab calls nobody.' );
+		}
+	}
+
+	public function test_only_the_bots_tab_reads_its_data(): void {
+		foreach ( array( array(), array( 'tab' => 'overview' ), array( 'tab' => 'connection' ), array( 'tab' => 'nothing' ) ) as $get ) {
+			$this->render( $get, true );
+		}
+		$this->assertNotContains( 'genready-bots', $this->scripts );
+		$_GET = array( 'tab' => 'bots' );
+		$page = $this->page();
+		$page->prepare();
+		$page->enqueue( 'settings_page_genready' );
+		$this->assertSame( 0, $this->bots_reads, 'The scripts do not need it.' );
 	}
 
 	public function test_plugins_notice_hides_after_a_stored_scan(): void {

@@ -155,8 +155,9 @@ class Report {
 	 * - last_at (Unix time) and pages (only in refused).
 	 *
 	 * @param int $now Unix time.
-	 * @return array available, on, mode ('early' or 'late'), problem (Check::problem()), visits (confirmed visits
-	 *               that WordPress saw), refused, training, on_purpose, clear, unread, none, no_list (labels, see
+	 * @return array available, on, mode ('early' or 'late'), problem (Check::problem()), counted_since (Unix
+	 *               time: start of the first day that has a count when it is inside the window, else 0), visits
+	 *               (confirmed visits that WordPress saw), refused, training, on_purpose, clear, unread, none, no_list (labels, see
 	 *               Tally::without_line(); all empty when the check does not count), unsure (labels, see
 	 *               Tally::unsure()), server_errors (see Tally::server_errors()), rules,
 	 *               rules_readable and rules_incomplete (see RuleList), early (EarlyFirewall::find() with name, log_read, log_since (0: the
@@ -173,7 +174,10 @@ class Report {
 		$data              = array_merge( $data, $this->part( 'check', array( $this, 'check_state' ), array() ) );
 		$start             = ( intdiv( $now, self::DAY_LENGTH ) - self::DAYS + 1 ) * self::DAY_LENGTH;
 		$totals            = $data['on'] && 'no_table' !== $data['problem'] ? $this->totals( $now, $start ) : null;
+		$first             = null !== $totals ? $this->store->first_day() : null;
 		$tally             = new Tally( $totals ?? array() );
+
+		$data['counted_since'] = self::inside( (string) $first, $start );
 
 		$data['early'] = $this->part( 'early', array( $this, 'early' ), array() );
 		$this->join_log(
@@ -196,8 +200,8 @@ class Report {
 		$data['unconfirmed'] = $tally->unconfirmed();
 		$data                = $this->part(
 			'lines',
-			function () use ( $data, $tally, $totals, $start ) {
-				return $this->add_lines( $data, $tally, null !== $totals, $start );
+			function () use ( $data, $tally, $first, $start ) {
+				return $this->add_lines( $data, $tally, $first, $start );
 			},
 			$data
 		);
@@ -217,6 +221,7 @@ class Report {
 			'on'               => false,
 			'mode'             => 'late',
 			'problem'          => '',
+			'counted_since'    => 0,
 			'visits'           => 0,
 			'refused'          => array(),
 			'training'         => array(),
@@ -435,14 +440,16 @@ class Report {
 	/**
 	 * Add the lines and the bots without one.
 	 *
-	 * @param array $data    Data of the screen.
-	 * @param Tally $tally   Counts and logs.
-	 * @param bool  $counted Whether the counts were read.
-	 * @param int   $start   Start of the window.
+	 * @param array       $data  Data of the screen.
+	 * @param Tally       $tally Counts and logs.
+	 * @param string|null $first First day that has a count ('' for none). Null when the counts were not read.
+	 * @param int         $start Start of the window.
 	 */
-	private function add_lines( array $data, Tally $tally, bool $counted, int $start ): array {
+	private function add_lines( array $data, Tally $tally, ?string $first, int $start ): array {
 		$day     = gmdate( 'Y-m-d', $start );
-		$covers  = $counted && ( ! $tally->has_logged() || $this->counted_since( $day ) );
+		$counted = null !== $first;
+		// Without an entry of a log, visits and refusals are of the same days.
+		$covers  = $counted && ( ! $tally->has_logged() || ( '' !== $first && $first <= $day ) );
 		$purpose = get_option( Check::PURPOSE, array() );
 		$purpose = is_array( $purpose ) ? $purpose : array();
 		foreach ( $tally->lines( $counted, $covers ) as $line ) {
@@ -468,13 +475,15 @@ class Report {
 	}
 
 	/**
-	 * Whether the counts go back to the first day of the window.
+	 * The start of a day when it is inside the window.
 	 *
-	 * @param string $day First day.
+	 * @param string $day   Y-m-d in UTC, or ''.
+	 * @param int    $start Start of the window.
+	 * @return int Unix time, or 0.
 	 */
-	private function counted_since( string $day ): bool {
-		$first = $this->store->first_day();
-		return '' !== $first && $first <= $day;
+	private static function inside( string $day, int $start ): int {
+		$time = '' === $day ? 0 : (int) strtotime( $day . ' 00:00:00 UTC' );
+		return $time >= $start ? $time : 0;
 	}
 
 	/**

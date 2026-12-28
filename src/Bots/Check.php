@@ -116,13 +116,13 @@ class Check {
 		}
 		if ( ! $this->store->install() ) {
 			$this->turn_off();
-			return array( 'error' => __( 'GenReady could not create its table in your database, so the check is not on. Often the database user has no right to create tables. Ask your host to allow this, then try again.', 'genready' ) );
+			return array( 'error' => __( 'GenReady could not create its table in your database, so the check is not on. The usual reason is a database user without the right to create tables. Ask your host to allow it, then try again.', 'genready' ) );
 		}
 		// The answer of update_option() is false too when the value was there before.
 		update_option( self::OPTION, '1', true );
 		if ( ! $this->is_on() ) {
 			$this->turn_off();
-			return array( 'error' => __( 'WordPress could not save the setting, so the check is not on. Try again. If it fails again, ask your host to check the database.', 'genready' ) );
+			return array( 'error' => __( 'WordPress could not save the setting, so the check is not on. Try again. If that does not help, ask your host to check the database.', 'genready' ) );
 		}
 		$this->autoload();
 		$this->file->write(); // Without the file the check works too, in late mode.

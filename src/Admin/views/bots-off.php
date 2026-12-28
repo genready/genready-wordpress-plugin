@@ -1,0 +1,46 @@
+<?php
+/**
+ * The first screen of the tab "AI bots": what the check does, before the owner turns it on.
+ *
+ * Included from Page::view(), so every variable here is local to that method.
+ *
+ * @package GenReady
+ */
+
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- included inside Page::view(); these variables are local.
+
+use GenReady\Bots\Catalog;
+use GenReady\Bots\VisitStore;
+
+defined( 'ABSPATH' ) || exit;
+
+$facts = array(
+	__( 'It counts', 'genready' )         => sprintf(
+		/* translators: %d: number of bots. */
+		_n( 'The visits of %d known bot, and the answer that each visit got.', 'The visits of %d known bots, and the answer that each visit got.', count( Catalog::BOTS ), 'genready' ),
+		count( Catalog::BOTS )
+	),
+	__( 'It stores', 'genready' )         => sprintf(
+		/* translators: %d: number of days. */
+		_n( 'The counts of each day and the pages that the bots asked for, in your own database, for %d day.', 'The counts of each day and the pages that the bots asked for, in your own database, for %d days.', VisitStore::KEEP_DAYS, 'genready' ),
+		VisitStore::KEEP_DAYS
+	),
+	__( 'It does not store', 'genready' ) => __( 'IP addresses, or anything about your human visitors.', 'genready' ),
+	__( 'It adds', 'genready' )           => __( 'One small file in wp-content/mu-plugins. With it, the check starts before your other plugins. "Turn off" removes the file.', 'genready' ),
+	__( 'It downloads', 'genready' )      => __( 'The public address lists of the bots, once a week, from genready.ai. The lists show if a visitor is the real bot or only uses its name.', 'genready' ),
+);
+?>
+<section class="genready-card" aria-labelledby="genready-bots-intro">
+	<h2 id="genready-bots-intro"><?php esc_html_e( 'Does your site refuse AI bots?', 'genready' ); ?></h2>
+	<p class="genready-bots__lead"><?php esc_html_e( 'A security plugin or a rule on your server can refuse ChatGPT, Claude or Google without telling you. This check shows which bots are refused, what refuses them, and what you can change.', 'genready' ); ?></p>
+	<dl class="genready-bots__facts">
+		<?php foreach ( $facts as $name => $text ) : ?>
+			<div>
+				<dt><?php echo esc_html( $name ); ?></dt>
+				<dd><?php echo esc_html( $text ); ?></dd>
+			</div>
+		<?php endforeach; ?>
+	</dl>
+	<p><?php esc_html_e( 'It works without a GenReady account. You can turn it off at any time.', 'genready' ); ?></p>
+	<p><button type="button" class="button button-primary" data-genready-bots="on" data-genready-done="<?php esc_attr_e( 'The check is on.', 'genready' ); ?>"><?php esc_html_e( 'Turn on', 'genready' ); ?></button></p>
+</section>

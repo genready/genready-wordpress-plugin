@@ -1,0 +1,330 @@
+<?php
+/**
+ * The sentences of the tab "AI bots".
+ *
+ * @package GenReady
+ */
+
+namespace GenReady\Bots;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * Turns the data of Report into plain text. Names, rules and reasons come from other plugins and from
+ * strangers, so the view escapes everything that comes out of here.
+ *
+ * What we do not know has two places. gaps(): something on this site can hide a refusal, so it stands
+ * beside "No refusal seen". limits(): what this check can never see, or how it fills a gap.
+ */
+final class Texts {
+	/** Early firewalls whose refusals the recorder sees: Jetpack starts WordPress to write its log. */
+	const SEEN_EARLY = array( 'jetpack', 'jetpack-protect' );
+
+	/** Parts of Report that can hide a refusal when they fail, while the rest of the screen still works. */
+	const HIDING_PARTS = array( 'early', 'wordfence_log', 'aios_log' );
+
+	/**
+	 * What happened to a visit: words first, then the code.
+	 *
+	 * @param int|null $status Status, or null when we do not know it.
+	 * @param bool     $later  Whether a plugin answered with 503.
+	 */
+	public static function status( ?int $status, bool $later ): string {
+		if ( $later ) {
+			return __( 'told to come back later (error 503: service unavailable)', 'genready' );
+		}
+		switch ( $status ) {
+			case null:
+				return __( 'refused', 'genready' );
+			case 401:
+				return __( 'refused (error 401: login required)', 'genready' );
+			case 403:
+				return __( 'refused (error 403: access forbidden)', 'genready' );
+			case 429:
+				return __( 'told to slow down (error 429: too many requests)', 'genready' );
+			case 451:
+				return __( 'refused (error 451: unavailable for legal reasons)', 'genready' );
+			default:
+				/* translators: %d: error number, for example 418. */
+				return sprintf( __( 'refused (error %d)', 'genready' ), $status );
+		}
+	}
+
+	/**
+	 * How many visits, and what happened to them.
+	 *
+	 * @param array $line Line of Report::data().
+	 */
+	public static function refusals( array $line ): string {
+		$status  = self::status( $line['status'], $line['later'] );
+		$refused = number_format_i18n( $line['refused'] );
+		if ( null === $line['total'] ) {
+			/* translators: 1: a number, 2: what happened, for example "refused (error 403: access forbidden)". */
+			return sprintf( _n( '%1$s time: %2$s', '%1$s times: %2$s', $line['refused'], 'genready' ), $refused, $status );
+		}
+		/* translators: 1: number of refused visits, 2: number of all visits, 3: what happened, for example "refused (error 403: access forbidden)". */
+		return sprintf( _n( '%1$s of %2$s visit: %3$s', '%1$s of %2$s visits: %3$s', $line['total'], 'genready' ), $refused, number_format_i18n( $line['total'] ), $status );
+	}
+
+	/**
+	 * Who refused.
+	 *
+	 * @param array $cause slug, name and rule of a line.
+	 */
+	public static function cause( array $cause ): string {
+		if ( '' === $cause['slug'] ) {
+			return __( 'WordPress, your theme or a plugin that we could not name', 'genready' );
+		}
+		if ( '' === $cause['rule'] ) {
+			return $cause['name'];
+		}
+		if ( Report::WORDFENCE === $cause['slug'] ) {
+			/* translators: 1: name of a plugin, 2: the reason that the plugin gives. */
+			return sprintf( __( '%1$s, reason "%2$s"', 'genready' ), $cause['name'], $cause['rule'] );
+		}
+		/* translators: 1: name of a plugin, 2: name of its rule. */
+		return sprintf( __( '%1$s, rule "%2$s"', 'genready' ), $cause['name'], $cause['rule'] );
+	}
+
+	/**
+	 * A line without a warning, in one sentence.
+	 *
+	 * @param array $line Line of Report::data().
+	 */
+	public static function quiet_line( array $line ): string {
+		/* translators: 1: name of a bot, 2: for example "14 of 20 visits: refused (error 403: access forbidden)", 3: name of a plugin, or a list of names. */
+		return sprintf( __( '%1$s, %2$s, by %3$s', 'genready' ), $line['label'], self::refusals( $line ), wp_sprintf( '%l', array_values( array_unique( array_map( array( self::class, 'cause' ), $line['by'] ) ) ) ) );
+	}
+
+	/**
+	 * Where the number of a line comes from, when a log gave a part of it.
+	 *
+	 * @param array   $line  Line of Report::data().
+	 * @param array[] $early The early firewalls of Report::data().
+	 * @return string '' when WordPress saw all these visits.
+	 */
+	public static function from_log( array $line, array $early ): string {
+		if ( 0 === $line['from_log'] ) {
+			return '';
+		}
+		$names = array();
+		$since = 0;
+		foreach ( $line['by'] as $cause ) {
+			if ( in_array( $cause['slug'], array( Report::WORDFENCE, Report::AIOS ), true ) ) {
+				$names[ $cause['slug'] ] = $cause['name'];
+			}
+		}
+		foreach ( $early as $tool ) {
+			$since = isset( $names[ $tool['slug'] ] ) ? max( $since, $tool['log_since'] ) : $since;
+		}
+		$name = wp_sprintf( '%l', array_values( $names ) );
+		if ( $line['from_log'] >= $line['refused'] ) {
+			/* translators: %s: name of a plugin. */
+			$text = sprintf( __( 'This number comes from the log of %s. It can include requests for other addresses, for example the login page.', 'genready' ), $name );
+		} else {
+			/* translators: 1: a number, 2: name of a plugin. */
+			$text = sprintf( _n( '%1$s of these comes from the log of %2$s. The log can include requests for other addresses, for example the login page.', '%1$s of these come from the log of %2$s. The log can include requests for other addresses, for example the login page.', $line['from_log'], 'genready' ), number_format_i18n( $line['from_log'] ), $name );
+		}
+		return $since > 0 ? $text . ' ' . self::log_start( $since ) : $text;
+	}
+
+	/**
+	 * What we could not check.
+	 *
+	 * @param string $part Name in 'failed' of Report::data().
+	 */
+	public static function failed( string $part ): string {
+		switch ( $part ) {
+			case 'check':
+				return __( 'We could not check if the counting is on.', 'genready' );
+			case 'counts':
+				return __( 'We could not check the counts in your database.', 'genready' );
+			case 'early':
+				return __( 'We could not check if a firewall runs before WordPress. Such a firewall can refuse a bot before we see the visit.', 'genready' );
+			case 'wordfence_log':
+				return __( 'We could not check the log of Wordfence. Refusals that are only in this log are missing here.', 'genready' );
+			case 'aios_log':
+				return __( 'We could not check the log of All-In-One Security. Refusals that are only in this log are missing here.', 'genready' );
+			case 'lines':
+				return __( 'We could not check which bots were refused.', 'genready' );
+			case 'rules':
+				return __( 'We could not check the rules in your .htaccess file.', 'genready' );
+			case 'caches':
+				return __( 'We could not check which page cache you use.', 'genready' );
+			default:
+				return __( 'We could not check one part of this page.', 'genready' );
+		}
+	}
+
+	/**
+	 * What can hide a refusal on this site.
+	 *
+	 * @param array $data Report::data().
+	 * @return string[]
+	 */
+	public static function gaps( array $data ): array {
+		$gaps = array_map( array( self::class, 'failed' ), array_values( array_intersect( self::HIDING_PARTS, $data['failed'] ) ) );
+		foreach ( $data['early'] as $tool ) {
+			if ( ! $tool['log_read'] && ! in_array( $tool['slug'], self::SEEN_EARLY, true ) ) {
+				$gaps[] = self::unread_tool( $tool );
+			}
+		}
+		foreach ( $data['proxy'] as $proxy ) {
+			$gaps[] = self::proxy( $proxy );
+		}
+		if ( $data['on'] && 'late' === $data['mode'] ) {
+			$gaps[] = __( 'WordPress could not add our small file to wp-content/mu-plugins, so the check starts together with your other plugins. A plugin that starts earlier can refuse a bot without a count.', 'genready' );
+		}
+		if ( $data['on'] && $data['low_memory'] ) {
+			$gaps[] = __( 'Your site gives WordPress little memory. When it runs short, the check skips the visit, so counts can be missing.', 'genready' );
+		}
+		return $gaps;
+	}
+
+	/**
+	 * What this check cannot see, and how it fills a gap.
+	 *
+	 * @param array $data Report::data().
+	 * @return string[]
+	 */
+	public static function limits( array $data ): array {
+		$limits = self::logs( $data['early'] );
+		if ( $data['caches'] ) {
+			/* translators: %s: name of a page cache plugin, or a list of names. */
+			$limits[] = sprintf( _n( '%s answers many visits from its cache. We count only visits that reach WordPress.', '%s answer many visits from their caches. We count only visits that reach WordPress.', count( $data['caches'] ), 'genready' ), wp_sprintf( '%l', $data['caches'] ) );
+		} else {
+			$limits[] = __( 'A page cache can answer a visit before WordPress starts. We do not count these visits.', 'genready' );
+		}
+		if ( in_array( 'caches', $data['failed'], true ) ) {
+			$limits[] = self::failed( 'caches' );
+		}
+		$limits[] = __( 'A refusal by your host or by Cloudflare never reaches WordPress, so it is not in these numbers.', 'genready' );
+		$limits[] = __( 'Some plugins send a bot to another page and give no error. We do not see that as a refusal.', 'genready' );
+		return $limits;
+	}
+
+	/**
+	 * The early firewalls whose log fills the gap.
+	 *
+	 * @param array[] $early The early firewalls of Report::data().
+	 * @return string[]
+	 */
+	public static function logs( array $early ): array {
+		$notes = array();
+		foreach ( $early as $tool ) {
+			if ( ! $tool['log_read'] ) {
+				continue; // See gaps().
+			}
+			/* translators: %s: name of a plugin. */
+			$text = sprintf( __( '%s runs before WordPress. We read its log to fill the gap.', 'genready' ), $tool['name'] );
+			if ( $tool['log_empty'] ) {
+				$text .= ' ' . __( 'Its log has no entry yet.', 'genready' );
+			} elseif ( $tool['log_since'] > 0 ) {
+				$text .= ' ' . self::log_start( $tool['log_since'] );
+			}
+			$notes[] = $text;
+		}
+		return $notes;
+	}
+
+	/**
+	 * What we know of the rules in .htaccess, besides the rules with a warning.
+	 *
+	 * @param array $data Report::data().
+	 * @return string[]
+	 */
+	public static function rules( array $data ): array {
+		if ( in_array( 'rules', $data['failed'], true ) ) {
+			return array(); // See failed().
+		}
+		if ( ! $data['rules_readable'] ) {
+			return array( __( 'Your server runs Nginx, which does not use this file. We cannot check the rules of Nginx. Your host can.', 'genready' ) );
+		}
+		$texts = array();
+		foreach ( $data['rules'] as $rule ) {
+			if ( ! $rule['warn'] ) {
+				/* translators: 1: name of a file, 2: line number, 3: names of bots. */
+				$texts[] = sprintf( __( '%1$s, line %2$d: can refuse %3$s. These are training bots, so this is no warning.', 'genready' ), $rule['file'], $rule['line'], wp_sprintf( '%l', $rule['labels'] ) );
+			}
+		}
+		if ( $data['rules_incomplete'] ) {
+			$texts[] = __( 'We could not check all rules, so one that refuses a bot can be missing here.', 'genready' );
+		} elseif ( ! $data['rules'] ) {
+			$texts[] = __( 'We found no rule that can refuse an AI bot.', 'genready' );
+		}
+		return $texts;
+	}
+
+	/**
+	 * The days that the counts cover.
+	 *
+	 * @param array $data Report::data().
+	 * @return string '' when nothing was counted.
+	 */
+	public static function period( array $data ): string {
+		if ( ! $data['on'] || 0 === $data['visits'] + $data['unconfirmed'] ) {
+			return '';
+		}
+		if ( 0 === $data['counted_since'] ) {
+			/* translators: %d: number of days. */
+			return sprintf( _n( 'Last %d day', 'Last %d days', Report::DAYS, 'genready' ), Report::DAYS );
+		}
+		/* translators: %s: a date. */
+		return sprintf( __( 'Since %s', 'genready' ), self::day( $data['counted_since'] ) );
+	}
+
+	/**
+	 * An early firewall whose refusals nobody can count.
+	 *
+	 * @param array $tool Early firewall of Report::data().
+	 */
+	private static function unread_tool( array $tool ): string {
+		if ( $tool['learning'] ) {
+			/* translators: %s: name of a plugin. */
+			return sprintf( __( '%s is in learning mode. It does not log the visits that it refuses early, so we cannot count them.', 'genready' ), $tool['name'] );
+		}
+		if ( '' === $tool['slug'] ) {
+			/* translators: %s: name of a file. */
+			return sprintf( __( 'A firewall or another tool runs before WordPress (file %s). It can refuse a bot before we see the visit.', 'genready' ), $tool['file'] );
+		}
+		if ( in_array( $tool['slug'], array( Report::WORDFENCE, Report::AIOS ), true ) ) {
+			/* translators: %s: name of a plugin. */
+			return sprintf( __( '%s runs before WordPress, and we could not read its log. It can refuse a bot before we see the visit.', 'genready' ), $tool['name'] );
+		}
+		/* translators: %s: name of a plugin. */
+		return sprintf( __( '%s runs before WordPress. It can refuse a bot before we see the visit.', 'genready' ), $tool['name'] );
+	}
+
+	/**
+	 * Refusals of a plugin that did not see the address of the visitor.
+	 *
+	 * @param array $proxy slug, name and count.
+	 */
+	private static function proxy( array $proxy ): string {
+		/* translators: 1: name of a plugin, 2: a number. */
+		$text = sprintf( _n( '%1$s refused %2$s visit, but it saw the address of a server in front of your site and not of the visitor. We cannot tell if it was an AI bot.', '%1$s refused %2$s visits, but it saw the address of a server in front of your site and not of the visitors. We cannot tell if they were AI bots.', $proxy['count'], 'genready' ), $proxy['name'], number_format_i18n( $proxy['count'] ) );
+		if ( Report::AIOS === $proxy['slug'] ) {
+			return $text . ' ' . __( 'You can change this in AIOS, Settings, Advanced settings, "IP address detection settings".', 'genready' );
+		}
+		return $text . ' ' . __( 'You can change this in Wordfence, All Options, "How does Wordfence get IPs".', 'genready' );
+	}
+
+	/**
+	 * The first day of a log.
+	 *
+	 * @param int $time Unix time.
+	 */
+	private static function log_start( int $time ): string {
+		/* translators: %s: a date. */
+		return sprintf( __( 'The log starts on %s.', 'genready' ), self::day( $time ) );
+	}
+
+	/**
+	 * A day in the time zone and the format of the site.
+	 *
+	 * @param int $time Unix time.
+	 */
+	private static function day( int $time ): string {
+		return (string) wp_date( (string) get_option( 'date_format', 'F j, Y' ), $time );
+	}
+}
