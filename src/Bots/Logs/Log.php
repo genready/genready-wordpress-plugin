@@ -38,6 +38,9 @@ abstract class Log {
 	 */
 	const TIME_LIMIT = 2.0;
 
+	/** Seconds that a row may be ahead of our clock. The clock of the other plugin or of the database server can differ. */
+	const CLOCK_DIFFERENCE = 3600;
+
 	/** The word for a visit that came through a proxy. It cannot be a bot id or a list id. */
 	const PROXY = "\0proxy";
 
@@ -49,12 +52,21 @@ abstract class Log {
 	protected $lists;
 
 	/**
+	 * Unix time of "now", or 0 for the clock.
+	 *
+	 * @var int
+	 */
+	private $now;
+
+	/**
 	 * Set the lists.
 	 *
 	 * @param Lists $lists Published address lists.
+	 * @param int   $now   Unix time of now. 0 (the default) is the clock. A test sets it.
 	 */
-	public function __construct( Lists $lists ) {
+	public function __construct( Lists $lists, int $now = 0 ) {
 		$this->lists = $lists;
+		$this->now   = $now;
 	}
 
 	/**
@@ -65,18 +77,25 @@ abstract class Log {
 	 */
 	abstract protected function table_names( $db ): array;
 
-	/** The column with the time of a row (Unix time, can have decimals). */
-	abstract protected function time_column(): string;
+	/**
+	 * The statement that gives the time of the oldest row of the whole log: one value, or no
+	 * row for an empty log. It must use an index, because it runs at each opening of the tab.
+	 *
+	 * @param string $table Name of the table.
+	 */
+	abstract protected function oldest_sql( string $table ): string;
 
 	/**
-	 * The statement that reads the newest rows: at most MAX_ROWS, newest first, only since $since.
+	 * The statement that reads the newest rows: at most MAX_ROWS, newest first, from $since
+	 * to $until. It uses an index for the order.
 	 *
 	 * @param object $db    The $wpdb.
 	 * @param string $table Name of the table.
 	 * @param int    $since Unix time.
+	 * @param int    $until Unix time. Later rows are no real visits.
 	 * @return string Prepared SQL.
 	 */
-	abstract protected function query( $db, string $table, int $since ): string;
+	abstract protected function query( $db, string $table, int $since, int $until ): string;
 
 	/**
 	 * What one row says, or null when the row is no refusal that we count.
@@ -101,7 +120,11 @@ abstract class Log {
 	 * @param int $since Unix time. Rows before it are not read.
 	 * @return array|null rows (array[]), proxy (int, the visits that came with the address of a
 	 *                    proxy) and oldest (int, Unix time: the log answers from this time on).
-	 *                    Null when the log cannot be read, or has no row at all.
+	 *                    Null only when the log cannot be read: no table, a missing column, a
+	 *                    failed statement, or no time left for the first row.
+	 *                    A table without rows is a log that can be read: rows is empty, proxy is 0
+	 *                    and oldest is 0. Oldest 0 means "the log is empty, so it cannot say from
+	 *                    when it answers".
 	 */
 	public function read( int $since ): ?array {
 		$result = Database::guarded(
@@ -124,16 +147,24 @@ abstract class Log {
 		if ( '' === $table ) {
 			return null;
 		}
+		$until = ( 0 < $this->now ? $this->now : time() ) + self::CLOCK_DIFFERENCE;
 		$first = $this->first_time( $db, $table );
 		if ( null === $first ) {
 			return null;
 		}
+		if ( 0 === $first ) {
+			return array(
+				'rows'   => array(),
+				'proxy'  => 0,
+				'oldest' => 0,
+			);
+		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- the statement is prepared by query().
-		$rows = $db->get_results( $this->query( $db, $table, $since ), ARRAY_A );
+		$rows = $db->get_results( $this->query( $db, $table, $since, $until ), ARRAY_A );
 		if ( Database::failed( $db ) || ! is_array( $rows ) ) {
 			return null;
 		}
-		return $this->sum( $rows, $first );
+		return $this->sum( $rows, min( $first, $until - self::CLOCK_DIFFERENCE ), $until );
 	}
 
 	/**
@@ -142,13 +173,12 @@ abstract class Log {
 	 *
 	 * @param object $db    The $wpdb.
 	 * @param string $table Name of the table.
-	 * @return int|null Null when the log has no row or the statement fails.
+	 * @return int|null 0 for a log without a row. Null when the statement fails.
 	 */
 	private function first_time( $db, string $table ): ?int {
-		$column = $this->time_column();
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- fixed column and a table name that exists.
-		$value = $db->get_var( "SELECT MIN({$column}) FROM `{$table}`" );
-		return Database::failed( $db ) ? null : self::time_of( $value );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.NotPrepared -- the statement has a table name that exists and no value.
+		$value = $db->get_var( $this->oldest_sql( $table ) );
+		return Database::failed( $db ) ? null : (int) self::time_of( $value );
 	}
 
 	/**
@@ -160,9 +190,10 @@ abstract class Log {
 	 * row. A later reader must not claim more days than this.
 	 *
 	 * @param array[] $rows  Rows of the log.
-	 * @param int     $first Time of the oldest row in the log.
+	 * @param int     $first Time of the oldest row in the log, not later than now.
+	 * @param int     $until Latest time that counts. A row after it is dropped.
 	 */
-	private function sum( array $rows, int $first ): ?array {
+	private function sum( array $rows, int $first, int $until ): ?array {
 		$cloudflare = $this->lists->cloudflare();
 		$start      = microtime( true );
 		$groups     = array();
@@ -179,7 +210,10 @@ abstract class Log {
 			if ( null === $visit ) {
 				continue;
 			}
-			$last = $visit['time'];
+			if ( $visit['time'] > $until ) {
+				continue;
+			}
+			$last = null === $last ? $visit['time'] : min( $last, $visit['time'] );
 			$who  = '' === $visit['ip'] ? '' : $this->who( $visit['ip'], $visit['bot'], $cloudflare, $memo );
 			if ( self::PROXY === $who ) {
 				++$proxy;

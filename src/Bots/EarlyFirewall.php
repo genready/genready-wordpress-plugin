@@ -19,6 +19,12 @@ defined( 'ABSPATH' ) || exit;
  * plugins, so none of them can show up here. A plugin in the must-use folder and our own
  * files are no early firewall for the same reason.
  *
+ * Files that belong to a normal start are left out: the files of WordPress (also when it is
+ * in a folder of its own, or in a project of Composer such as Bedrock), wp-config.php and
+ * wp-config-*.php, and Composer itself (vendor/ and config/ of a project that has vendor/autoload.php
+ * in the list). A known firewall file and a file of a plugin folder are checked first: a
+ * rule to leave a file out never hides them.
+ *
  * The result holds no path: a file name, never the folder.
  */
 class EarlyFirewall {
@@ -53,7 +59,16 @@ class EarlyFirewall {
 	const JETPACK = array( 'jetpack', 'jetpack-protect' );
 
 	/** Files of WordPress in the WordPress folder. */
-	const WORDPRESS_FILES = array( 'index.php', 'wp-blog-header.php', 'wp-load.php', 'wp-login.php', 'wp-config.php' );
+	const WORDPRESS_FILES = array( 'index.php', 'wp-blog-header.php', 'wp-load.php', 'wp-login.php' );
+
+	/** Files that WordPress starts with, when it is in a folder of its own: they are in the folder above. */
+	const FILES_ABOVE = array( 'index.php', 'wp-blog-header.php', 'wp-load.php' );
+
+	/** The configuration of WordPress: wp-config.php, and wp-config-local.php of a site with several. */
+	const CONFIG = '/^wp-config(?:-[A-Za-z0-9._-]+)?\.php$/D';
+
+	/** How many folders above WordPress a Composer project can start (Bedrock: web/wp is two folders below). */
+	const PROJECT_LEVELS = 3;
 
 	/**
 	 * The firewalls and tools that ran before WordPress.
@@ -74,14 +89,18 @@ class EarlyFirewall {
 		$tools   = array();
 		$roots   = array();
 		$jetpack = array();
-		foreach ( $this->before_settings( $included, $where['root'] ) as $item ) {
+		$items   = $this->before_settings( $included, $where['root'] );
+		$where   = $this->with_projects( $where, array_column( $items, 0 ) );
+		foreach ( $items as $item ) {
 			list( $path, $file ) = $item;
-			if ( $this->is_ignored( $path, $where ) ) {
+			if ( $this->is_own( $path, $where ) ) {
 				continue;
 			}
 			$slug = $this->known( $path, $where );
 			if ( null === $slug ) {
-				$this->add_unknown( $tools, $roots, $path, $file, $where );
+				if ( ! $this->is_ignored( $path, $where ) ) {
+					$this->add_unknown( $tools, $roots, $path, $file, $where );
+				}
 				continue;
 			}
 			$folder = self::plugin_folder( $path, $where );
@@ -125,21 +144,83 @@ class EarlyFirewall {
 	}
 
 	/**
-	 * Whether a file is no early tool: a file of WordPress or of our own plugin, or the headers
-	 * file of Really Simple Security (it sets headers and refuses nobody).
+	 * Whether a file is one of our own plugin.
 	 *
 	 * @param string $path  Normalised path.
 	 * @param array  $where The folders.
 	 */
+	private function is_own( string $path, array $where ): bool {
+		return null !== self::relative( $path, $where['own'] );
+	}
+
+	/**
+	 * Whether a file belongs to a normal start: a file of WordPress, wp-config*.php, Composer, or
+	 * the headers file of Really Simple Security (it sets headers and refuses nobody). A file in a
+	 * plugin folder is never left out.
+	 *
+	 * @param string $path  Normalised path.
+	 * @param array  $where The folders (with the projects of Composer).
+	 */
 	private function is_ignored( string $path, array $where ): bool {
-		if ( null !== self::relative( $path, $where['own'] ) || 'advanced-headers.php' === self::relative( $path, $where['content'] ) ) {
+		if ( null !== self::plugin_folder( $path, $where ) ) {
+			return false;
+		}
+		if ( 'advanced-headers.php' === self::relative( $path, $where['content'] ) ) {
 			return true;
 		}
 		$rel = self::relative( $path, $where['root'] );
-		if ( null !== $rel ) {
-			return in_array( $rel, self::WORDPRESS_FILES, true ) || 0 === strpos( $rel, 'wp-admin/' ) || 0 === strpos( $rel, 'wp-includes/' );
+		if ( null !== $rel && ( in_array( $rel, self::WORDPRESS_FILES, true ) || 0 === strpos( $rel, 'wp-admin/' ) || 0 === strpos( $rel, 'wp-includes/' ) ) ) {
+			return true;
 		}
-		return in_array( $path, $where['config'], true );
+		$above = self::relative( $path, $where['above'] );
+		if ( null === $rel && null !== $above && false === strpos( $above, '/' ) && in_array( $above, self::FILES_ABOVE, true ) ) {
+			return true;
+		}
+		$name = basename( $path );
+		if ( 1 === preg_match( self::CONFIG, $name ) && in_array( dirname( $path ), array_merge( $where['root'], $where['above'] ), true ) ) {
+			return true;
+		}
+		return null !== self::relative( $path, $where['composer'] );
+	}
+
+	/**
+	 * Add the folders of the Composer projects: a folder at most PROJECT_LEVELS above WordPress
+	 * whose vendor/autoload.php is in the list. Its vendor/ and config/ are then Composer and
+	 * the configuration of the project. The list is the proof, so a vendor/ or config/ folder
+	 * without it is no exception.
+	 *
+	 * @param array    $where The folders.
+	 * @param string[] $paths Normalised paths before wp-settings.php.
+	 */
+	private function with_projects( array $where, array $paths ): array {
+		$where['composer'] = array();
+		foreach ( $this->project_folders( $where['root'] ) as $project ) {
+			if ( in_array( $project . '/vendor/autoload.php', $paths, true ) ) {
+				$where['composer'][] = $project . '/vendor';
+				$where['composer'][] = $project . '/config';
+			}
+		}
+		return $where;
+	}
+
+	/**
+	 * WordPress folder and the folders above it, up to PROJECT_LEVELS.
+	 *
+	 * @param string[] $roots Spellings of the WordPress folder.
+	 * @return string[]
+	 */
+	private function project_folders( array $roots ): array {
+		$all = array();
+		foreach ( $roots as $folder ) {
+			for ( $level = 0; $level <= self::PROJECT_LEVELS && '' !== $folder && '.' !== $folder; $level++ ) {
+				$all[]  = $folder;
+				$folder = dirname( $folder );
+				if ( '/' === $folder || 1 === preg_match( '#^[a-z]:$#', $folder ) ) {
+					break;
+				}
+			}
+		}
+		return array_values( array_unique( $all ) );
 	}
 
 	/**
@@ -223,25 +304,19 @@ class EarlyFirewall {
 	 *
 	 * @param string $abspath     ABSPATH.
 	 * @param string $plugins_dir Plugin folder.
-	 * @return array root, plugins, content, own, config (lists of normalised paths) and shared.
+	 * @return array root, plugins, content, own, above (lists of normalised paths) and shared.
 	 */
 	private function places( string $abspath, string $plugins_dir ): array {
 		$root    = self::spellings( $abspath );
 		$plugins = self::spellings( $plugins_dir );
 		$content = array_map( 'dirname', $plugins );
 		$above   = array_map( 'dirname', $root );
-		$config  = array_map(
-			function ( $folder ) {
-				return $folder . '/wp-config.php';
-			},
-			$above
-		);
 		return array(
 			'root'    => $root,
 			'plugins' => $plugins,
 			'content' => $content,
 			'own'     => self::spellings( dirname( __DIR__, 2 ) ),
-			'config'  => $config,
+			'above'   => $above,
 			'shared'  => array_values( array_unique( array_merge( $root, $above, $content, $plugins, array( '' ) ) ) ),
 		);
 	}

@@ -18,7 +18,8 @@ defined( 'ABSPATH' ) || exit;
  * The action says what it did: 'blocked:...' and 'lockedOut' are refusals. 'learned:waf',
  * 'logged:waf' and 'cbl:redirect' are not (the visit got 200 or 302).
  *
- * The statement names its columns. actionData holds the complete request of a block of the
+ * The statement names its columns. The two long texts are cut in the database (a user agent
+ * after 255 characters, a reason after 400), so 5,000 rows need little memory. actionData holds the complete request of a block of the
  * firewall (also its body and headers), so it is never read.
  * Only the rows with the name of a bot in the user agent are read, so 5,000 rows cover more days.
  */
@@ -88,9 +89,13 @@ class Wordfence extends Log {
 		return array( $db->base_prefix . 'wfHits', $db->base_prefix . 'wfhits' );
 	}
 
-	/** The column with the time. */
-	protected function time_column(): string {
-		return 'ctime';
+	/**
+	 * The oldest row: MIN of ctime, which has an index (k1).
+	 *
+	 * @param string $table Name of the table.
+	 */
+	protected function oldest_sql( string $table ): string {
+		return "SELECT MIN(ctime) FROM `{$table}`";
 	}
 
 	/**
@@ -101,9 +106,10 @@ class Wordfence extends Log {
 	 * @param object $db    The $wpdb.
 	 * @param string $table Name of the table.
 	 * @param int    $since Unix time.
+	 * @param int    $until Unix time.
 	 */
-	protected function query( $db, string $table, int $since ): string {
-		$args  = array( $since, $db->esc_like( 'blocked:' ) . '%', 'lockedOut' );
+	protected function query( $db, string $table, int $since, int $until ): string {
+		$args  = array( $since, $until, $db->esc_like( 'blocked:' ) . '%', 'lockedOut' );
 		$match = array();
 		foreach ( array_keys( Catalog::BOTS ) as $bot ) {
 			$match[] = 'UA LIKE %s';
@@ -111,7 +117,7 @@ class Wordfence extends Log {
 		}
 		$args[] = self::MAX_ROWS;
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- a table name that exists. The number of arguments follows the number of placeholders.
-		return $db->prepare( "SELECT ctime, IP, UA, statusCode, action, actionDescription FROM `{$table}` WHERE ctime >= %d AND ( action LIKE %s OR action = %s ) AND ( " . implode( ' OR ', $match ) . ' ) ORDER BY ctime DESC LIMIT %d', $args );
+		return $db->prepare( "SELECT ctime, IP, LEFT( UA, 255 ) AS UA, statusCode, action, LEFT( actionDescription, 400 ) AS actionDescription FROM `{$table}` WHERE ctime >= %d AND ctime <= %d AND ( action LIKE %s OR action = %s ) AND ( " . implode( ' OR ', $match ) . ' ) ORDER BY ctime DESC LIMIT %d', $args );
 	}
 
 	/**

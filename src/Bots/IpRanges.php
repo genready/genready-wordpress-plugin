@@ -40,6 +40,16 @@ final class IpRanges {
 	}
 
 	/**
+	 * The parts of a prefix, for IpIndex.
+	 *
+	 * @param mixed $prefix Prefix.
+	 * @return array|null address (bytes) and length (bits), or null for a prefix that is not valid().
+	 */
+	public static function parts( $prefix ): ?array {
+		return self::parse_prefix( $prefix );
+	}
+
+	/**
 	 * Whether the address is in one of the prefixes. A bad prefix is skipped. An IPv4
 	 * address written as IPv6 counts as the IPv4 address.
 	 *

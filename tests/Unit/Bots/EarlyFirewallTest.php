@@ -235,4 +235,120 @@ class EarlyFirewallTest extends TestCase {
 		$included = $this->request( array( 123, null, '/opt/security/prepend.php' ) );
 		$this->assertSame( array( 'prepend.php' ), array_column( $this->find( $included ), 'file' ) );
 	}
+
+	public function test_wordpress_in_its_own_folder_has_no_unknown_tool(): void {
+		$found = $this->find(
+			array(
+				'/var/www/site/index.php',
+				'/var/www/site/wp/wp-blog-header.php',
+				'/var/www/site/wp/wp-load.php',
+				'/var/www/site/wp-config.php',
+				'/var/www/site/wp-blog-header.php',
+				'/var/www/site/wp-load.php',
+				'/var/www/site/wp/wp-settings.php',
+			),
+			'/var/www/site/wp/',
+			'/var/www/site/wp-content/plugins'
+		);
+		$this->assertSame( array(), $found );
+	}
+
+	public function test_wp_config_with_a_suffix_is_a_wordpress_file_here_and_one_folder_above(): void {
+		$found = $this->find( $this->request( array( '/var/www/site/wp-config-local.php', '/var/www/wp-config-local.php', '/var/www/wp-config-staging.php', '/var/www/site/wp-configs.php', '/var/www/site/wp-config.php.bak' ) ) );
+		$this->assertSame( array( 'wp-configs.php', 'wp-config.php.bak' ), array_column( $found, 'file' ) );
+	}
+
+	/** The files of a Bedrock project, before wp-settings.php. */
+	private function bedrock( array $more = array() ): array {
+		return array_merge(
+			array(
+				'/srv/bedrock/web/index.php',
+				'/srv/bedrock/web/wp/wp-blog-header.php',
+				'/srv/bedrock/web/wp/wp-load.php',
+				'/srv/bedrock/web/wp-config.php',
+				'/srv/bedrock/vendor/autoload.php',
+				'/srv/bedrock/vendor/composer/autoload_real.php',
+				'/srv/bedrock/vendor/composer/ClassLoader.php',
+				'/srv/bedrock/vendor/vlucas/phpdotenv/src/Dotenv.php',
+				'/srv/bedrock/config/application.php',
+				'/srv/bedrock/config/environments/development.php',
+			),
+			$more,
+			array( '/srv/bedrock/web/wp/wp-settings.php' )
+		);
+	}
+
+	private function find_bedrock( array $included ): array {
+		return $this->find( $included, '/srv/bedrock/web/wp/', '/srv/bedrock/web/app/plugins' );
+	}
+
+	public function test_bedrock_has_no_unknown_tool(): void {
+		$this->assertSame( array(), $this->find_bedrock( $this->bedrock() ) );
+	}
+
+	public function test_bedrock_with_wordfence_names_wordfence_only(): void {
+		$found = $this->find_bedrock(
+			$this->bedrock(
+				array(
+					'/srv/bedrock/web/wp/wordfence-waf.php',
+					'/srv/bedrock/web/app/plugins/wordfence/waf/bootstrap.php',
+				)
+			)
+		);
+		$this->assertSame( array( array( 'slug' => 'wordfence', 'file' => 'wordfence-waf.php' ) ), $found );
+	}
+
+	public function test_a_known_file_or_a_plugin_folder_is_never_hidden_by_the_composer_rule(): void {
+		$found = $this->find_bedrock(
+			$this->bedrock(
+				array(
+					'/srv/bedrock/vendor/odd/wordfence-waf.php',
+					'/srv/bedrock/config/aios-bootstrap.php',
+					'/srv/bedrock/web/app/plugins/odd-firewall/boot.php',
+				)
+			)
+		);
+		$this->assertSame( array( 'wordfence', 'all-in-one-wp-security-and-firewall', '' ), $this->slugs( $found ) );
+		$this->assertSame( 'boot.php', $found[2]['file'] );
+	}
+
+	public function test_a_vendor_or_config_folder_without_composer_is_no_exception(): void {
+		$found = $this->find_bedrock(
+			array(
+				'/srv/bedrock/web/wp/wp-load.php',
+				'/srv/bedrock/config/application.php',
+				'/srv/bedrock/vendor/other/file.php',
+				'/srv/bedrock/web/wp/wp-settings.php',
+			)
+		);
+		$this->assertSame( array( 'application.php', 'file.php' ), array_column( $found, 'file' ) );
+	}
+
+	public function test_composer_beside_wordpress_or_one_folder_above_is_found_too(): void {
+		$beside = $this->find(
+			$this->request(
+				array(
+					'/var/www/site/vendor/autoload.php',
+					'/var/www/site/vendor/composer/autoload_real.php',
+					'/var/www/site/config/app.php',
+				)
+			)
+		);
+		$this->assertSame( array(), $beside );
+		$above = $this->find(
+			$this->request(
+				array(
+					'/var/www/vendor/autoload.php',
+					'/var/www/vendor/composer/ClassLoader.php',
+					'/var/www/config/app.php',
+				)
+			)
+		);
+		$this->assertSame( array(), $above );
+	}
+
+	public function test_a_file_of_another_folder_next_to_composer_is_not_hidden(): void {
+		$found = $this->find( $this->request( array( '/var/www/site/vendor/autoload.php', '/var/www/site/lib/prepend.php', '/var/www/site/vendorish/x.php' ) ) );
+		$this->assertSame( array( 'prepend.php', 'x.php' ), array_column( $found, 'file' ) );
+	}
 }

@@ -32,7 +32,7 @@ class LogDb extends RecordingWpdb {
 		if ( 0 === strpos( $sql, 'SHOW TABLES LIKE' ) ) {
 			return $this->show_tables( $sql );
 		}
-		if ( 0 === strpos( $sql, 'SELECT MIN(' ) ) {
+		if ( 0 === strpos( $sql, 'SELECT MIN(' ) || 0 === strpos( $sql, 'SELECT created FROM' ) ) {
 			return $this->fails() ? null : $this->oldest;
 		}
 		if ( 0 === strpos( $sql, 'SELECT val FROM' ) && preg_match( "/WHERE name = '([^']*)'$/", $sql, $found ) ) {

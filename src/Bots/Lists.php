@@ -38,6 +38,14 @@ class Lists {
 	private $data = null;
 
 	/**
+	 * Index of all lists for list_of(). Null until the first list_of(): confirms(), which the
+	 * recorder calls on a visit, never builds it.
+	 *
+	 * @var array|null
+	 */
+	private $index = null;
+
+	/**
 	 * Set the file. Nothing is read here.
 	 *
 	 * @param string $file Path of the shipped list file. Default: data/bot-lists.json of the plugin.
@@ -62,18 +70,17 @@ class Lists {
 	}
 
 	/**
-	 * The first list that holds the address.
+	 * The first list that holds the address. The answer of the first call needs an index of all
+	 * prefixes (built once, about as long as one scan). Each next call is a few hash look-ups.
 	 *
 	 * @param string $ip Address.
 	 * @return string List id, or ''.
 	 */
 	public function list_of( string $ip ): string {
-		foreach ( $this->data()['lists'] as $id => $prefixes ) {
-			if ( IpRanges::contains( $prefixes, $ip ) ) {
-				return $id;
-			}
+		if ( null === $this->index ) {
+			$this->index = IpIndex::build( $this->data()['lists'] );
 		}
-		return '';
+		return (string) IpIndex::find( $this->index, $ip );
 	}
 
 	/**
@@ -112,7 +119,8 @@ class Lists {
 			return false;
 		}
 		update_option( self::OPTION, $copy, false );
-		$this->data = null;
+		$this->data  = null;
+		$this->index = null;
 		return true;
 	}
 

@@ -18,8 +18,11 @@ defined( 'ABSPATH' ) || exit;
  * are never read.
  */
 class AllInOneSecurity extends Log {
-	/** Longest details text that we decode. A rule row is small. */
-	const DETAILS_LENGTH = 20000;
+	/** Longest details text in characters that is read. A rule row has about 150. */
+	const DETAILS_CHARS = 1000;
+
+	/** The same limit in bytes (4 bytes for a character), for a text that did not come through the statement. */
+	const DETAILS_LENGTH = 4000;
 
 	/**
 	 * Names of the table.
@@ -31,21 +34,31 @@ class AllInOneSecurity extends Log {
 		return array( $db->base_prefix . 'aiowps_audit_log' );
 	}
 
-	/** The column with the time. */
-	protected function time_column(): string {
-		return 'created';
+	/**
+	 * The oldest row by id: created has no index, so MIN(created) would read the whole table.
+	 * The ids grow with the time. A row with created NULL (the column allows it) or 0 is
+	 * skipped: it has no time, and no read counts it.
+	 *
+	 * @param string $table Name of the table.
+	 */
+	protected function oldest_sql( string $table ): string {
+		return "SELECT created FROM `{$table}` WHERE created IS NOT NULL AND created > 0 ORDER BY id ASC LIMIT 1";
 	}
 
 	/**
-	 * The statement: the rule rows since $since, newest first.
+	 * The statement: the rule rows from $since to $until, newest first. The order is by id: the
+	 * index of event_type ends with the id, and created has no index. A details text of more than
+	 * DETAILS_CHARS characters is not read (it comes as ''), because a cut JSON cannot be decoded
+	 * and a rule row is small.
 	 *
 	 * @param object $db    The $wpdb.
 	 * @param string $table Name of the table.
 	 * @param int    $since Unix time.
+	 * @param int    $until Unix time.
 	 */
-	protected function query( $db, string $table, int $since ): string {
+	protected function query( $db, string $table, int $since, int $until ): string {
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- a table name that exists.
-		return $db->prepare( "SELECT created, ip, details FROM `{$table}` WHERE event_type = %s AND created >= %d ORDER BY created DESC LIMIT %d", 'rule_triggered', $since, self::MAX_ROWS );
+		return $db->prepare( "SELECT created, ip, IF( CHAR_LENGTH( details ) <= %d, details, '' ) AS details FROM `{$table}` WHERE event_type = %s AND created >= %d AND created <= %d ORDER BY id DESC LIMIT %d", self::DETAILS_CHARS, 'rule_triggered', $since, $until, self::MAX_ROWS );
 	}
 
 	/**

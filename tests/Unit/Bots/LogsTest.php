@@ -98,12 +98,12 @@ class LogsTest extends TestCase {
 
 	private function wordfence(): Wordfence {
 		$this->db->tables = array( 'wp_wfHits', 'wp_wfConfig' );
-		return new Wordfence( $this->lists );
+		return new Wordfence( $this->lists, self::NOW );
 	}
 
 	private function aios(): AllInOneSecurity {
 		$this->db->tables = array( 'wp_aiowps_audit_log' );
-		return new AllInOneSecurity( $this->lists );
+		return new AllInOneSecurity( $this->lists, self::NOW );
 	}
 
 	private function since(): int {
@@ -116,7 +116,7 @@ class LogsTest extends TestCase {
 			array_filter(
 				$this->db->statements,
 				function ( $sql ) {
-					return 0 === strpos( $sql, 'SELECT' ) && false === strpos( $sql, 'MIN(' ) && false === strpos( $sql, 'val FROM' );
+					return 0 === strpos( $sql, 'SELECT' ) && false === strpos( $sql, 'MIN(' ) && false === strpos( $sql, 'val FROM' ) && false === strpos( $sql, 'IS NOT NULL' );
 				}
 			)
 		);
@@ -155,7 +155,7 @@ class LogsTest extends TestCase {
 		$this->wordfence()->read( $this->since() );
 		$sql = $this->select();
 		$this->assertStringContainsString( 'FROM `wp_wfHits`', $sql );
-		$this->assertStringContainsString( 'ctime >= ' . $this->since(), $sql );
+		$this->assertStringContainsString( 'ctime >= ' . $this->since() . ' AND ctime <= ' . ( self::NOW + 3600 ), $sql );
 		$this->assertStringContainsString( "action LIKE 'blocked:%'", $sql );
 		$this->assertStringContainsString( "action = 'lockedOut'", $sql );
 		$this->assertStringContainsString( 'ORDER BY ctime DESC LIMIT 5000', $sql );
@@ -167,7 +167,7 @@ class LogsTest extends TestCase {
 	public function test_both_table_names(): void {
 		$this->db->tables = array( 'wp_wfhits' );
 		$this->db->oldest = (string) ( self::NOW - 86400 );
-		$result           = ( new Wordfence( $this->lists ) )->read( $this->since() );
+		$result           = ( new Wordfence( $this->lists, self::NOW ) )->read( $this->since() );
 		$this->assertSame( array(), $result['rows'] );
 		$this->assertStringContainsString( 'FROM `wp_wfhits`', $this->select() );
 	}
@@ -176,7 +176,7 @@ class LogsTest extends TestCase {
 		$this->db->tables           = array( 'wp_wfhits' );
 		$this->db->case_insensitive = true;
 		$this->db->oldest           = (string) ( self::NOW - 86400 );
-		( new Wordfence( $this->lists ) )->read( $this->since() );
+		( new Wordfence( $this->lists, self::NOW ) )->read( $this->since() );
 		$this->assertStringContainsString( 'FROM `wp_wfhits`', $this->select() );
 	}
 
@@ -234,7 +234,7 @@ class LogsTest extends TestCase {
 			$this->assertStringNotContainsString( 'actionData', $sql );
 			$this->assertStringNotContainsString( 'SELECT *', $sql );
 		}
-		$this->assertStringContainsString( 'SELECT ctime, IP, UA, statusCode, action, actionDescription FROM', $this->select() );
+		$this->assertStringContainsString( 'SELECT ctime, IP, LEFT( UA, 255 ) AS UA, statusCode, action, LEFT( actionDescription, 400 ) AS actionDescription FROM', $this->select() );
 	}
 
 	public function test_a_firewall_object_gives_the_learning_mode(): void {
@@ -294,10 +294,10 @@ class LogsTest extends TestCase {
 
 	public function test_learning_mode_is_false_without_a_config_table(): void {
 		$this->db->tables = array();
-		$this->assertFalse( ( new Wordfence( $this->lists ) )->learning() );
+		$this->assertFalse( ( new Wordfence( $this->lists, self::NOW ) )->learning() );
 		$this->db->tables = array( 'wp_wfconfig' );
 		$this->db->config = array( 'waf_status' => 'learning-mode' );
-		$this->assertTrue( ( new Wordfence( $this->lists ) )->learning(), 'The config table has the two spellings too.' );
+		$this->assertTrue( ( new Wordfence( $this->lists, self::NOW ) )->learning(), 'The config table has the two spellings too.' );
 	}
 
 	public function test_an_ip_of_another_shape_is_dropped_without_a_warning(): void {
@@ -357,9 +357,10 @@ class LogsTest extends TestCase {
 			$result['rows']
 		);
 		$sql = $this->select();
-		$this->assertStringContainsString( 'SELECT created, ip, details FROM `wp_aiowps_audit_log`', $sql );
+		$this->assertStringContainsString( 'SELECT created, ip, IF( CHAR_LENGTH( details ) <= 1000, details, \'\' ) AS details FROM `wp_aiowps_audit_log`', $sql );
 		$this->assertStringContainsString( "event_type = 'rule_triggered'", $sql );
-		$this->assertStringContainsString( 'ORDER BY created DESC LIMIT 5000', $sql );
+		$this->assertStringContainsString( 'created >= ' . $this->since() . ' AND created <= ' . ( self::NOW + 3600 ), $sql );
+		$this->assertStringContainsString( 'ORDER BY id DESC LIMIT 5000', $sql, 'event_type has an index that ends with the id. created has no index.' );
 		$this->assertStringNotContainsString( 'stacktrace', implode( ' ', $this->db->statements ) );
 	}
 
@@ -402,28 +403,28 @@ class LogsTest extends TestCase {
 	public function test_no_table_or_a_missing_column_gives_null_and_prints_nothing(): void {
 		ob_start();
 		$this->db->tables = array();
-		$this->assertNull( ( new Wordfence( $this->lists ) )->read( $this->since() ) );
-		$this->assertNull( ( new AllInOneSecurity( $this->lists ) )->read( $this->since() ) );
+		$this->assertNull( ( new Wordfence( $this->lists, self::NOW ) )->read( $this->since() ) );
+		$this->assertNull( ( new AllInOneSecurity( $this->lists, self::NOW ) )->read( $this->since() ) );
 		$this->db->tables = array( 'wp_wfHits', 'wp_aiowps_audit_log' );
 		$this->db->oldest = '1';
 		foreach ( array( 'actionDescription', 'UA', 'IP', 'ctime' ) as $column ) {
 			$this->db->missing_column = $column;
-			$this->assertNull( ( new Wordfence( $this->lists ) )->read( $this->since() ), $column );
+			$this->assertNull( ( new Wordfence( $this->lists, self::NOW ) )->read( $this->since() ), $column );
 		}
 		foreach ( array( 'details', 'created', 'ip', 'event_type' ) as $column ) {
 			$this->db->missing_column = $column;
-			$this->assertNull( ( new AllInOneSecurity( $this->lists ) )->read( $this->since() ), $column );
+			$this->assertNull( ( new AllInOneSecurity( $this->lists, self::NOW ) )->read( $this->since() ), $column );
 		}
 		$this->db->missing_column = '';
 		$this->db->throw_on       = 'FROM';
-		$this->assertNull( ( new Wordfence( $this->lists ) )->read( $this->since() ), 'A database failure is no exception.' );
+		$this->assertNull( ( new Wordfence( $this->lists, self::NOW ) )->read( $this->since() ), 'A database failure is no exception.' );
 		$this->assertSame( '', ob_get_clean() );
 	}
 
 	public function test_without_a_database_the_result_is_null(): void {
 		unset( $GLOBALS['wpdb'] );
-		$this->assertNull( ( new Wordfence( $this->lists ) )->read( $this->since() ) );
-		$this->assertFalse( ( new Wordfence( $this->lists ) )->learning() );
+		$this->assertNull( ( new Wordfence( $this->lists, self::NOW ) )->read( $this->since() ) );
+		$this->assertFalse( ( new Wordfence( $this->lists, self::NOW ) )->learning() );
 	}
 
 	public function test_errors_are_suppressed_while_a_log_is_read_and_restored_after(): void {
@@ -435,10 +436,16 @@ class LogsTest extends TestCase {
 		$this->assertFalse( $this->db->suppressing );
 	}
 
-	public function test_a_log_without_any_row_gives_null(): void {
+	public function test_a_log_without_any_row_is_empty_and_not_unreadable(): void {
 		$this->db->oldest = null;
-		$this->assertNull( $this->wordfence()->read( $this->since() ) );
-		$this->assertNull( $this->aios()->read( $this->since() ) );
+		$empty            = array(
+			'rows'   => array(),
+			'proxy'  => 0,
+			'oldest' => 0,
+		);
+		$this->assertSame( $empty, $this->wordfence()->read( $this->since() ) );
+		$this->assertSame( $empty, $this->aios()->read( $this->since() ) );
+		$this->assertCount( 0, $this->db->starting( 'SELECT ctime' ), 'An empty log needs no second statement.' );
 	}
 
 	public function test_at_most_5000_rows_newest_first(): void {
@@ -463,8 +470,54 @@ class LogsTest extends TestCase {
 		$this->assertSame( self::NOW - 2 * 86400, $this->wordfence()->read( $this->since() )['oldest'] );
 		$this->db->log_rows = array( $this->aios_row( $cl, 'Rule' ) );
 		$this->assertSame( self::NOW - 2 * 86400, $this->aios()->read( $this->since() )['oldest'] );
-		$this->assertStringContainsString( 'SELECT MIN(ctime) FROM `wp_wfHits`', $this->db->starting( 'SELECT MIN' )[0] );
-		$this->assertStringContainsString( 'SELECT MIN(created) FROM `wp_aiowps_audit_log`', $this->db->starting( 'SELECT MIN' )[1] );
+		$this->assertSame( 'SELECT MIN(ctime) FROM `wp_wfHits`', $this->db->starting( 'SELECT MIN' )[0] );
+	}
+
+	public function test_the_oldest_time_of_aios_is_read_by_id_because_created_has_no_index(): void {
+		$this->db->oldest = (string) ( self::NOW - 86400 );
+		$this->aios()->read( $this->since() );
+		$this->assertSame( array(), $this->db->starting( 'SELECT MIN' ) );
+		$this->assertSame(
+			array( 'SELECT created FROM `wp_aiowps_audit_log` WHERE created IS NOT NULL AND created > 0 ORDER BY id ASC LIMIT 1' ),
+			$this->db->starting( 'SELECT created FROM' ),
+			'A row with created NULL is skipped: it gives no time and is never counted.'
+		);
+	}
+
+	public function test_a_row_with_a_time_in_the_future_is_not_counted_and_one_hour_of_clock_difference_is_allowed(): void {
+		$gpt                = $this->on_list( 'gptbot' );
+		$this->db->oldest   = (string) ( self::NOW - 86400 );
+		$this->db->log_rows = array(
+			$this->wf_row( $gpt, 'GPTBot', array( 'ctime' => (string) ( self::NOW + 7200 ) . '.5' ) ),
+			$this->wf_row( $gpt, 'GPTBot', array( 'ctime' => (string) ( self::NOW + 3601 ) . '.5' ) ),
+			$this->wf_row( $gpt, 'GPTBot', array( 'ctime' => (string) ( self::NOW + 3600 ) . '.5' ) ),
+			$this->wf_row( $gpt, 'GPTBot', array( 'ctime' => (string) ( self::NOW - 5 ) . '.5' ) ),
+		);
+		$row = $this->wordfence()->read( $this->since() )['rows'][0];
+		$this->assertSame( 2, $row['count'] );
+		$this->assertSame( self::NOW + 3600, $row['last_at'] );
+		$this->db->log_rows = array(
+			$this->aios_row( $this->on_list( 'anthropic' ), 'Rule', self::NOW + 7200 ),
+			$this->aios_row( $this->on_list( 'anthropic' ), 'Rule', self::NOW + 10 ),
+		);
+		$row = $this->aios()->read( $this->since() )['rows'][0];
+		$this->assertSame( 1, $row['count'] );
+		$this->assertSame( self::NOW + 10, $row['last_at'] );
+	}
+
+	public function test_oldest_is_never_in_the_future(): void {
+		$this->db->oldest = (string) ( self::NOW + 99999 );
+		$this->assertSame( self::NOW, $this->wordfence()->read( $this->since() )['oldest'] );
+		$this->assertSame( self::NOW, $this->aios()->read( $this->since() )['oldest'] );
+	}
+
+	public function test_the_real_clock_is_used_without_a_given_time(): void {
+		$this->db->oldest = (string) ( time() + 99999 );
+		$this->db->tables = array( 'wp_wfHits' );
+		$result           = ( new Wordfence( $this->lists ) )->read( 1 );
+		$this->assertEqualsWithDelta( time(), $result['oldest'], 5 );
+		$this->assertSame( 1, preg_match( '/ctime <= (\d+)/', $this->select(), $found ) );
+		$this->assertEqualsWithDelta( time() + 3600, (int) $found[1], 5 );
 	}
 
 	public function test_a_log_older_than_the_window_gives_its_own_oldest_time(): void {
@@ -508,7 +561,7 @@ class LogsTest extends TestCase {
 			$rows[]  = $this->wf_row( $address, 'GPTBot', array( 'ctime' => (string) ( self::NOW - 1000 * ( $i + 1 ) ) . '.5' ) );
 		}
 		$this->db->log_rows = $rows;
-		$result             = ( new QuickWordfence( new SlowLists() ) )->read( $this->since() );
+		$result             = ( new QuickWordfence( new SlowLists(), self::NOW ) )->read( $this->since() );
 		$this->assertNotNull( $result );
 		$this->assertGreaterThan( self::NOW - 6 * 86400, $result['oldest'], 'Rows after the stop are not checked, so the log does not answer for them.' );
 		$this->assertGreaterThan( self::NOW - 4000, $result['oldest'], 'The fourth row was not checked.' );
@@ -516,7 +569,7 @@ class LogsTest extends TestCase {
 	}
 
 	public function test_a_time_limit_that_ends_before_the_first_row_gives_null(): void {
-		$zero = new class( $this->lists ) extends Wordfence {
+		$zero = new class( $this->lists, self::NOW ) extends Wordfence {
 			const TIME_LIMIT = 0.0;
 		};
 		$this->db->tables   = array( 'wp_wfHits' );
@@ -537,7 +590,7 @@ class LogsTest extends TestCase {
 		$this->db->oldest = '1';
 		$gpt              = $this->on_list( 'gptbot' );
 		$this->db->log_rows = array_fill( 0, 50, $this->wf_row( $gpt, 'GPTBot' ) );
-		$result             = ( new Wordfence( $counting ) )->read( $this->since() );
+		$result             = ( new Wordfence( $counting, self::NOW ) )->read( $this->since() );
 		$this->assertSame( 50, $result['rows'][0]['count'] );
 		$this->assertSame( 1, $counting->calls );
 	}
