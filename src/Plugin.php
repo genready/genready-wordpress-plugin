@@ -15,6 +15,7 @@ use GenReady\Admin\Rest;
 use GenReady\Api\Client;
 use GenReady\Bots\Check;
 use GenReady\Bots\EarlyFile;
+use GenReady\Bots\VisitStore;
 use GenReady\Connection\ApiKey;
 use GenReady\Compat\Caches;
 use GenReady\Compat\SeoPlugins;
@@ -214,10 +215,24 @@ final class Plugin {
 		if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
 			return;
 		}
-		wp_add_privacy_policy_content(
-			'GenReady',
-			wp_kses_post( wpautop( __( 'The GenReady plugin does not collect data about visitors to this site and sets no cookies. Site administrators who use the plugin send site data to genready.ai, as the plugin readme describes.', 'genready' ) ) )
+		$paragraphs = array(
+			__( 'The GenReady plugin sets no cookies and sends no data about visitors to GenReady. Site administrators who use the plugin send site data to genready.ai, as the plugin readme describes.', 'genready' ),
+			__( 'The plugin has a check called "AI bots". It is off until an administrator turns it on. While it is off, the plugin does not record visits to this site.', 'genready' ),
+			__( 'While it is on, the plugin reads the user agent (the name that a browser or a bot sends) of each visit to find known AI and search bots. When it finds one, it compares the IP address with public lists to confirm that the bot is real. This happens in memory, and the plugin does not store the IP address.', 'genready' ),
+			sprintf(
+				/* translators: %d: number of days. */
+				_n(
+					'It stores daily counts in the database of this site: the bot, the answer it got, the plugin that refused it, the number of visits and the time of the last one. For a confirmed AI bot it also stores the page. It deletes counts that are older than %d day. It stores nothing about visits without the name of a known bot.',
+					'It stores daily counts in the database of this site: the bot, the answer it got, the plugin that refused it, the number of visits and the time of the last one. For a confirmed AI bot it also stores the page. It deletes counts that are older than %d days. It stores nothing about visits without the name of a known bot.',
+					VisitStore::KEEP_DAYS,
+					'genready'
+				),
+				VisitStore::KEEP_DAYS
+			),
+			__( 'While the check is on, this site downloads the public address lists of these bots from genready.ai: soon after an administrator turns it on, after an activation or an update of the plugin, and then once a week. GenReady receives the IP address of the server and the plugin version, and no data about visitors.', 'genready' ),
+			__( 'When an administrator opens the "AI bots" tab, the plugin can read the logs that Wordfence and All-In-One Security keep on this site, also while the check is off. It compares the IP addresses in them with the public lists and stores nothing from these logs.', 'genready' ),
 		);
+		wp_add_privacy_policy_content( 'GenReady', wp_kses_post( wpautop( implode( "\n\n", $paragraphs ) ) ) );
 	}
 
 	/**

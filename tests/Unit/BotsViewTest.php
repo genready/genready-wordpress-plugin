@@ -59,7 +59,7 @@ class BotsViewTest extends TestCase {
 		$text   = $this->text( array( 'on' => false ) );
 		$button = strrpos( $text, 'Turn on' );
 		$this->assertStringContainsString( 'Does your site refuse AI bots?', $text );
-		foreach ( array( '17 known bots', 'your own database', '30 days', 'IP addresses', 'wp-content/mu-plugins', 'genready.ai', 'once a week', 'without a GenReady account' ) as $promise ) {
+		foreach ( array( '17 known bots', 'your own database', '30 days', 'IP addresses', 'wp-content/mu-plugins', 'genready.ai', 'soon after you turn on the check', 'after an update or a new activation of the plugin', 'once a week', 'the IP address of your server and the plugin version, but not your site address', 'without a GenReady account' ) as $promise ) {
 			$at = strpos( $text, $promise );
 			$this->assertNotFalse( $at, $promise );
 			$this->assertLessThan( $button, $at, $promise );

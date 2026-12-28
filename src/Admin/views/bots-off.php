@@ -27,7 +27,7 @@ $facts = array(
 	),
 	__( 'It does not store', 'genready' ) => __( 'IP addresses, or anything about your human visitors.', 'genready' ),
 	__( 'It adds', 'genready' )           => __( 'One small file in wp-content/mu-plugins. With it, the check starts before your other plugins. "Turn off" removes the file.', 'genready' ),
-	__( 'It downloads', 'genready' )      => __( 'The public address lists of the bots, once a week, from genready.ai. The lists show if a visitor is the real bot or only uses its name.', 'genready' ),
+	__( 'It downloads', 'genready' )      => __( 'The public address lists of the bots from genready.ai: soon after you turn on the check, after an update or a new activation of the plugin, and then once a week. The lists show if a visitor is the real bot or only uses its name. GenReady receives the IP address of your server and the plugin version, but not your site address.', 'genready' ),
 );
 ?>
 <section class="genready-card" aria-labelledby="genready-bots-intro">

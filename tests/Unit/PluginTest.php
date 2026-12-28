@@ -28,7 +28,7 @@ class PluginTest extends TestCase {
 		Monkey\Functions\when( 'add_action' )->justReturn( true );
 		Monkey\Functions\when( 'add_filter' )->justReturn( true );
 		\GenReady\Plugin::instance()->boot();
-		$this->assertSame( '1.2.3', GENREADY_VERSION );
+		$this->assertSame( '1.3.0', GENREADY_VERSION );
 		$this->assertSame( 'https://genready.ai', GENREADY_API_BASE );
 	}
 
@@ -128,6 +128,7 @@ class PluginTest extends TestCase {
 
 	public function test_privacy_text_is_registered(): void {
 		Monkey\Functions\when( '__' )->returnArg( 1 );
+		Monkey\Functions\when( '_n' )->alias( function ( $one, $many, $count ) { return 1 === $count ? $one : $many; } );
 		Monkey\Functions\when( 'wpautop' )->alias( function ( $t ) { return '<p>' . $t . '</p>'; } );
 		Monkey\Functions\when( 'wp_kses_post' )->returnArg( 1 );
 		$given = null;
@@ -136,6 +137,21 @@ class PluginTest extends TestCase {
 		$this->assertSame( 'GenReady', $given[0] );
 		$this->assertStringContainsString( 'genready.ai', $given[1] );
 		$this->assertStringContainsString( 'no cookies', $given[1] );
+		$this->assertStringNotContainsString( 'does not collect data about visitors', $given[1] );
+		$promises = array(
+			'sends no data about visitors',
+			'off until an administrator turns it on',
+			'While it is off',
+			'While it is on',
+			'does not store the IP address',
+			'older than ' . \GenReady\Bots\VisitStore::KEEP_DAYS . ' days',
+			'once a week',
+			'the IP address of the server and the plugin version',
+			'Wordfence and All-In-One Security',
+		);
+		foreach ( $promises as $promise ) {
+			$this->assertStringContainsString( $promise, $given[1] );
+		}
 		$this->assertStringContainsString( 'Site administrators who use the plugin send site data to genready.ai, as the plugin readme describes.', $given[1] );
 	}
 
