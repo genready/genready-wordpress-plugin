@@ -47,6 +47,15 @@ class EarlyFirewall {
 		'nfwlog/ninjafirewall.php'  => 'ninjafirewall',
 	);
 
+	/**
+	 * End of a folder => plugin folder. The plugin writes its own files there: the early firewall of Wordfence includes
+	 * wflogs/rules.php. All In One Security only reads its settings as text, but the folder is its own too.
+	 */
+	const DATA_FOLDERS = array(
+		'/wflogs'              => 'wordfence',
+		'/aios/firewall-rules' => 'all-in-one-wp-security-and-firewall',
+	);
+
 	/** Plugin folders that we know. A file of such a folder names the plugin. */
 	const FOLDERS = array(
 		'wordfence',
@@ -247,6 +256,11 @@ class EarlyFirewall {
 		}
 		if ( 'firewall.php' === self::relative( $path, $where['content'] ) ) {
 			return 'really-simple-ssl';
+		}
+		foreach ( self::DATA_FOLDERS as $end => $slug ) {
+			if ( substr( dirname( $path ), -strlen( $end ) ) === $end ) {
+				return $slug;
+			}
 		}
 		$parts = array_slice( explode( '/', $path ), -2 );
 		return self::NESTED_LOADERS[ implode( '/', $parts ) ] ?? self::LOADERS[ end( $parts ) ] ?? null;

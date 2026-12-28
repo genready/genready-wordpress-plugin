@@ -88,6 +88,43 @@ class EarlyFirewallTest extends TestCase {
 		$this->assertSame( 'wordfence-waf.php', $found[0]['file'], 'The first file is the one that is shown.' );
 	}
 
+	/** The early firewall of Wordfence includes its compiled rules from its own folder in wp-content. */
+	public function test_the_files_of_wordfence_in_wflogs_belong_to_wordfence(): void {
+		$early = array(
+			'/var/www/site/wordfence-waf.php',
+			'/var/www/site/wp-content/plugins/wordfence/waf/bootstrap.php',
+			'/var/www/site/wp-content/wflogs/rules.php',
+			'/var/www/site/wp-content/wflogs/config-synced.php',
+		);
+		$this->assertSame( array( array( 'slug' => 'wordfence', 'file' => 'wordfence-waf.php' ) ), $this->find( $this->request( $early ) ) );
+		$this->assertSame( array( 'wordfence' ), $this->slugs( $this->find( $this->request( array( '/var/www/site/wp-content/wflogs/rules.php' ) ) ) ) );
+	}
+
+	/** Both files are read as text today, never included. They stay with their plugin if this changes. */
+	public function test_the_settings_of_all_in_one_security_belong_to_it(): void {
+		$early = array(
+			'/var/www/site/aios-bootstrap.php',
+			'/var/www/site/wp-content/uploads/aios/firewall-rules/settings.php',
+			'/var/www/site/wp-content/uploads/aios/firewall-rules/allowlist.php',
+		);
+		$this->assertSame( array( 'all-in-one-wp-security-and-firewall' ), $this->slugs( $this->find( $this->request( $early ) ) ) );
+	}
+
+	public function test_files_with_the_same_names_in_other_folders_are_still_reported(): void {
+		$early = array(
+			'/var/www/site/wordfence-waf.php',
+			'/var/www/site/wp-content/rules.php',
+			'/var/www/site/wp-content/uploads/rules.php',
+			'/opt/tool/rules.php',
+			'/opt/wflogs-old/rules.php',
+			'/opt/firewall-rules/settings.php',
+			'/var/www/site/wflogs.php',
+		);
+		$found = $this->find( $this->request( $early ) );
+		$this->assertSame( array( 'wordfence-waf.php', 'rules.php', 'rules.php', 'rules.php', 'rules.php', 'settings.php', 'wflogs.php' ), array_column( $found, 'file' ) );
+		$this->assertSame( array( 'wordfence', '', '', '', '', '', '' ), $this->slugs( $found ) );
+	}
+
 	public function test_a_known_plugin_folder_without_its_loader_file_still_names_the_plugin(): void {
 		$found = $this->find( $this->request( array( '/var/www/site/wp-content/plugins/ninjafirewall/lib/x.php' ) ) );
 		$this->assertSame( array( 'ninjafirewall' ), $this->slugs( $found ) );
