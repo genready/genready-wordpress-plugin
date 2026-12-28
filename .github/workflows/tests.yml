@@ -1,0 +1,44 @@
+# Unit tests on the oldest and the newest PHP version that the plugin supports.
+#
+# php -l comes first: PHPCompatibilityWP does not find all syntax of PHP 8, and one such line stops a site on PHP 7.4.
+# No WordPress, no network and no secret. The tests on real sites are in bots-integration.yml.
+name: Unit tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.head_ref || github.ref_name }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    # A push to a branch of this repository starts the tests already. So a pull request starts them only from a fork.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: unit (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.5']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, dom, mbstring, xml, xmlwriter
+          coverage: none
+      - name: Syntax
+        run: find genready.php uninstall.php src -name '*.php' -print0 | xargs -0 -n 1 php -l
+      # composer.lock is made for PHP 7.4 (config.platform), so both versions get the same packages.
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: vendor/bin/phpunit
+      - run: vendor/bin/phpcs
+        if: matrix.php == '8.5'
