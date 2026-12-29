@@ -6,6 +6,7 @@ use Brain\Monkey\Functions;
 use GenReady\Bots\Lists;
 use GenReady\Bots\Logs\AllInOneSecurity;
 use GenReady\Bots\Logs\Wordfence;
+use GenReady\Bots\VisitorAddress;
 use GenReady\Tests\Fixtures\LogDb;
 use PHPUnit\Framework\TestCase;
 
@@ -455,6 +456,20 @@ class LogsTest extends TestCase {
 		$result = $this->aios()->read( $this->since() );
 		$this->assertSame( array( 'server' => 2, 'cloudflare' => 1 ), array_column( $result['proxy'], 'count', 'kind' ), 'There is no user agent: every such row counts.' );
 		$this->assertCount( 1, $result['rows'] );
+	}
+
+	public function test_a_program_on_cloudflare_workers_is_a_visitor_and_no_proxy(): void {
+		$worker = '2A06:98C0:3600:0::103';
+		$this->assertTrue( VisitorAddress::is_proxy( $worker, $this->lists->cloudflare() ), 'The address is in the ranges of Cloudflare.' );
+		$this->db->oldest   = (string) ( self::NOW - 86400 );
+		$this->db->log_rows = array( $this->aios_row( $worker, 'Block request strings' ) );
+		$this->assertSame( array( 'rows' => array(), 'proxy' => array(), 'oldest' => self::NOW - 86400 ), $this->aios()->read( $this->since() ) );
+		$this->db->log_rows = array( $this->wf_row( $worker, 'ClaudeBot' ) );
+		$result             = $this->wordfence()->read( $this->since() );
+		$this->assertSame( array(), $result['proxy'] );
+		$this->assertSame( array(), $result['rows'] );
+		$this->db->log_rows = array( $this->aios_row( '2a06:98c0:3600::104', 'Block request strings' ) );
+		$this->assertSame( array( 'cloudflare' ), array_column( $this->aios()->read( $this->since() )['proxy'], 'kind' ), 'Any other address of Cloudflare still counts as proxy.' );
 	}
 
 	public function test_the_rows_of_a_proxy_keep_their_rules_and_the_last_time(): void {

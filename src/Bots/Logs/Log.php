@@ -270,7 +270,9 @@ abstract class Log {
 	private function who( string $ip, string $bot, array $cloudflare, array &$memo ): string {
 		$id = $bot . "\0" . $ip;
 		if ( ! isset( $memo[ $id ] ) ) {
-			if ( VisitorAddress::is_proxy( $ip, $cloudflare ) ) {
+			if ( VisitorAddress::WORKERS === $ip ) {
+				$memo[ $id ] = ''; // A visitor, and on no list of a bot.
+			} elseif ( VisitorAddress::is_proxy( $ip, $cloudflare ) ) {
 				$memo[ $id ] = self::PROXY . ( IpRanges::contains( $cloudflare, $ip ) ? self::CLOUDFLARE : self::SERVER );
 			} elseif ( '' !== $bot ) {
 				$memo[ $id ] = $this->lists->confirms( $bot, $ip ) ? $bot : '';

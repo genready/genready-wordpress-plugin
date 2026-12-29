@@ -33,6 +33,14 @@ final class VisitorAddress {
 	);
 
 	/**
+	 * The address that Cloudflare gives to every program on Cloudflare Workers that visits a site of another owner
+	 * (developers.cloudflare.com/fundamentals/reference/http-headers). It is in the ranges of Cloudflare, but in a log it
+	 * is a visitor: many monitors and scanners run there. A site that is itself behind a Worker of another zone has this
+	 * address for all its visitors. No log can tell the two cases apart, and the second one is rare.
+	 */
+	const WORKERS = '2a06:98c0:3600::103';
+
+	/**
 	 * The address of the visitor.
 	 *
 	 * 1. REMOTE_ADDR is the start.
