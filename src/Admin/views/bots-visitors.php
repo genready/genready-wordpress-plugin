@@ -75,6 +75,9 @@ if ( $visitors['not_confirmed'] ) {
 						?>
 					</div>
 					<p class="screen-reader-text"><?php echo esc_html( Texts::days_seen( $row['days'] ) ); ?></p>
+					<?php if ( $row['in_log'] ) : ?>
+						<p class="genready-bots__quiet genready-bots__in-log"><?php esc_html_e( 'The log of your firewall can have refusals of this bot that are not in these numbers.', 'genready' ); ?></p>
+					<?php endif; ?>
 					<?php if ( $row['has_pages'] ) : ?>
 						<details class="genready-bots__pages" data-genready-pages="<?php echo esc_attr( $row['bot'] ); ?>">
 							<?php /* translators: %s: name of a bot. Only screen readers say it, after "Pages". */ ?>

@@ -139,14 +139,26 @@ class BotsRestTest extends TestCase {
 		$first_day          = gmdate( 'Y-m-d', time() - 29 * 86400 );
 		$result             = $this->pages( array( 'bot' => 'GPTBot' ) );
 		$this->assertStringContainsString( "WHERE bot = 'GPTBot' AND day >= '" . $first_day . "'", $this->db->statements[0] );
-		$this->assertStringEndsWith( 'LIMIT 20', $this->db->statements[0] );
+		$this->assertStringEndsWith( 'LIMIT 21', $this->db->statements[0], 'One more tells if the list ends early.' );
 		$this->assertSame(
 			array(
 				'pages' => array( array( 'page' => '/a/', 'last' => 'Last visit: 2 hours ago', 'seen' => '3 visits seen', 'answer' => 'the page does not exist (error 404: not found)' ) ),
-				'note'  => '4 more visits: we did not store the page.',
+				'note'  => 'For 4 visits we did not store the page.',
 			),
 			$result
 		);
+	}
+
+	public function test_pages_say_when_the_bot_opened_more_than_20(): void {
+		$row                = array( 'path' => '/a/', 'outcome' => 'read', 'status' => '200', 'visits' => '1', 'last_at' => '1798300000' );
+		$this->db->results  = array_fill( 0, 21, $row );
+		$this->db->day_rows = 1;
+		$result             = $this->pages( array( 'bot' => 'GPTBot' ) );
+		$this->assertCount( 20, $result['pages'] );
+		$this->assertSame( 'These are the 20 newest pages. The bot opened more. For 1 visit we did not store the page.', $result['note'] );
+		$this->db->results  = array_fill( 0, 20, $row );
+		$this->db->day_rows = 0;
+		$this->assertSame( '', $this->pages( array( 'bot' => 'GPTBot' ) )['note'] );
 	}
 
 	public function test_pages_without_a_note(): void {

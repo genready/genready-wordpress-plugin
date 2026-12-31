@@ -171,7 +171,7 @@ test('a browser that blocks the storage still shows the result', async ({ page }
 
 const BOT = `<details data-genready-pages="GPTBot"><summary>Pages</summary><div data-genready-field="pages" aria-live="polite"></div></details>`;
 const PAGE = { page: '/pricing/', last: 'Last visit: 2 hours ago', seen: '3 visits seen', answer: 'the page does not exist (error 404: not found)' };
-const PAGES = { value: { pages: [PAGE], note: '4 more visits: we did not store the page.' } };
+const PAGES = { value: { pages: [PAGE], note: 'For 4 visits we did not store the page.' } };
 const summary = (page: Page) => page.locator('summary');
 const list = (page: Page) => page.locator('[data-genready-field="pages"]');
 
@@ -179,7 +179,7 @@ test('opening a bot loads its pages once', async ({ page }) => {
 	const seen = await open(page, BOT, PAGES);
 	expect(seen.calls).toEqual([]);
 	await summary(page).click();
-	for (const text of ['/pricing/', 'Last visit: 2 hours ago', '3 visits seen', PAGE.answer, '4 more visits: we did not store the page.']) {
+	for (const text of ['/pricing/', 'Last visit: 2 hours ago', '3 visits seen', PAGE.answer, 'For 4 visits we did not store the page.']) {
 		await expect(list(page).getByText(text)).toBeVisible();
 	}
 	await summary(page).click();

@@ -439,7 +439,7 @@ final class Texts {
 	 * @param array $data Report::data().
 	 */
 	public static function has_visitors( array $data ): bool {
-		return null !== $data['visitors'] && ( $data['visitors']['groups'] || $data['visitors']['not_confirmed'] );
+		return null !== $data['visitors'] && ( $data['visitors']['groups'] || array_sum( array_column( $data['visitors']['not_confirmed'], 'visits' ) ) > 0 );
 	}
 
 	/**

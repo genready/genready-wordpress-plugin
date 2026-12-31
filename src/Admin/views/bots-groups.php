@@ -56,6 +56,12 @@ if ( $unsure ) {
 if ( $data['unread'] ) {
 	$groups[] = array( __( 'Came, but got no page', 'genready' ), array( wp_sprintf( '%l', $data['unread'] ) ), _n( 'It got "page not found" or a server error.', 'They got "page not found" or a server error.', count( $data['unread'] ), 'genready' ) );
 }
+if ( $data['none'] && ! $is_empty && ! $has_list ) {
+	$groups[] = array( $is_unsure ? __( 'Not confirmed', 'genready' ) : __( 'No confirmed visit yet', 'genready' ), array( wp_sprintf( '%l', $data['none'] ) ), '' );
+}
+if ( $data['no_list'] && ! $is_empty && ! $has_list ) {
+	$groups[] = array( __( 'We cannot confirm', 'genready' ), array( wp_sprintf( '%l', $data['no_list'] ) ), __( 'These companies do not publish the addresses of their bots, so we cannot tell a real visit from a false one.', 'genready' ) );
+}
 // Otherwise "What this check cannot see" has these sentences.
 if ( ! $data['on'] && ! in_array( 'check', $data['failed'], true ) && Texts::logs( $data ) ) {
 	$groups[] = array( __( 'Firewall', 'genready' ), Texts::logs( $data ), '' );

@@ -171,12 +171,12 @@ final class BotsRest {
 			return self::error( __( 'GenReady does not know this bot. Load the page again.', 'genready' ) );
 		}
 		$now   = time();
-		$found = $this->store->pages( $bot, gmdate( 'Y-m-d', VisitList::start( $now ) ), self::PAGES );
+		$found = $this->store->pages( $bot, gmdate( 'Y-m-d', VisitList::start( $now ) ), self::PAGES + 1 );
 		if ( null === $found ) {
 			return self::error( __( 'We could not read the pages of this bot. Try again.', 'genready' ) );
 		}
 		$pages = array();
-		foreach ( $found['pages'] as $page ) {
+		foreach ( array_slice( $found['pages'], 0, self::PAGES ) as $page ) {
 			$pages[] = array(
 				'page'   => $page['path'],
 				'last'   => Texts::last_visit( $page['last_at'], $now ),
@@ -184,10 +184,18 @@ final class BotsRest {
 				'answer' => Texts::answer( $page['outcome'], $page['status'] ),
 			);
 		}
+		$notes = array();
+		if ( count( $found['pages'] ) > self::PAGES ) {
+			/* translators: %d: number of pages. */
+			$notes[] = sprintf( __( 'These are the %d newest pages. The bot opened more.', 'genready' ), self::PAGES );
+		}
+		if ( $found['without_page'] > 0 ) {
+			/* translators: %s: a number. */
+			$notes[] = sprintf( _n( 'For %s visit we did not store the page.', 'For %s visits we did not store the page.', $found['without_page'], 'genready' ), number_format_i18n( $found['without_page'] ) );
+		}
 		return array(
 			'pages' => $pages,
-			/* translators: %s: a number. */
-			'note'  => $found['without_page'] > 0 ? sprintf( _n( '%s more visit: we did not store the page.', '%s more visits: we did not store the page.', $found['without_page'], 'genready' ), number_format_i18n( $found['without_page'] ) ) : '',
+			'note'  => implode( ' ', $notes ),
 		);
 	}
 

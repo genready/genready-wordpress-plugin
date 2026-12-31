@@ -126,6 +126,8 @@ class BotsViewTest extends TestCase {
 		$this->assertStringNotContainsString( 'come back later', $text );
 		$this->assertStringContainsString( 'No confirmed visit yet 21 visits used the name of an AI bot', $text );
 		$this->assertStringContainsString( 'We then cannot tell if your site refuses real bots.', $text );
+		$this->assertStringContainsString( 'ChatGPT and Googlebot', $text );
+		$this->assertStringContainsString( 'We cannot confirm Meta', $text );
 		$this->assertStringNotContainsString( 'They are not in these numbers', $text, 'Said once is enough.' );
 		$this->assertStringContainsString( '1 visit used the name of an AI bot', $this->text( array( 'unconfirmed' => 1 ) ) );
 	}
@@ -310,7 +312,7 @@ class BotsViewTest extends TestCase {
 
 	public function test_the_other_groups_have_words(): void {
 		$text = $this->text(
-			array(
+			$data = array(
 				'visits'        => 60,
 				'unread'        => array( 'Apple' ),
 				'none'          => array( 'Mistral' ),
@@ -321,8 +323,11 @@ class BotsViewTest extends TestCase {
 			)
 		);
 		$this->assertStringContainsString( 'Came, but got no page Apple It got', $text );
-		$this->assertStringNotContainsString( 'Mistral', $text, 'The list of visitors names these bots.' );
-		$this->assertStringNotContainsString( 'ByteDance', $text );
+		$this->assertStringContainsString( 'No confirmed visit yet Mistral', $text );
+		$this->assertStringContainsString( 'Meta and ByteDance', $text );
+		$with_list = $this->text( $data + array( 'visitors' => $this->screen_visitors() ) );
+		$this->assertSame( 1, substr_count( $with_list, 'No confirmed visit yet' ), 'Only the list of visitors names these bots.' );
+		$this->assertStringNotContainsString( 'Meta and ByteDance', $with_list );
 		$this->assertStringContainsString( 'Googlebot: 1,050 visits', $text );
 		$this->assertStringContainsString( '21 visits used the name of a bot', $text );
 		$this->assertStringContainsString( 'Wordfence refused 40 visits', $text );
@@ -497,6 +502,7 @@ class BotsViewTest extends TestCase {
 			'off'             => array( array( 'on' => false ) ),
 			'no data'         => array( array() ),
 			'nobody came yet' => array( array( 'visitors' => $empty ) ),
+			'no Meta came'    => array( array( 'visitors' => array( 'not_confirmed' => array( array( 'label' => 'Meta', 'visits' => 0 ) ) ) + $empty ) ),
 		);
 	}
 
@@ -525,6 +531,13 @@ class BotsViewTest extends TestCase {
 		$row  = $this->screen_visitor( array( 'bot' => 'Claude-SearchBot', 'label' => 'Claude (Claude-SearchBot)' ) );
 		$text = $this->text( $this->visitors( array( 'groups' => array( 'search' => array( $row ) ) ) ) );
 		$this->assertStringContainsString( 'AI search Claude (Claude-SearchBot) Last visit', $text );
+	}
+
+	public function test_a_bot_with_refusals_in_a_log_says_that_its_numbers_do_not_have_them(): void {
+		$note = 'The log of your firewall can have refusals of this bot that are not in these numbers.';
+		$this->assertStringNotContainsString( $note, $this->text( $this->visitors() ) );
+		$row = $this->screen_visitor( array( 'in_log' => true ) );
+		$this->assertStringContainsString( $note, $this->text( $this->visitors( array( 'groups' => array( 'answers' => array( $row ) ) ) ) ) );
 	}
 
 	public function test_the_strip_has_a_bar_for_each_day(): void {

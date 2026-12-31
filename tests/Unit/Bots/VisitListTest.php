@@ -58,7 +58,7 @@ class VisitListTest extends TestCase {
 		);
 		$this->assertSame( array( 'CCBot' ), array_column( $list['groups']['training'], 'bot' ) );
 		$this->assertSame( 2, $list['groups']['training'][0]['days'][0] );
-		$this->assertSame( array(), $list['not_confirmed'] );
+		$this->assertSame( array( 0, 0 ), array_column( $list['not_confirmed'], 'visits' ) );
 	}
 
 	public function test_groups_have_a_fixed_order_and_the_newest_visit_first(): void {
@@ -78,19 +78,19 @@ class VisitListTest extends TestCase {
 		$list = $this->build( array( $this->row( '2026-12-26', 'ChatGPT-User', 5, 1798250000, false ) ) );
 		$this->assertSame( array(), $list['groups'] );
 		$this->assertContains( 'ChatGPT', $list['none'] );
-		$this->assertSame( array(), $list['not_confirmed'] );
+		$this->assertNotContains( 'ChatGPT', array_column( $list['not_confirmed'], 'label' ) );
 	}
 
-	public function test_meta_gets_a_number_of_its_own(): void {
+	// We can never confirm these bots, so "No confirmed visit yet" would promise something.
+	public function test_meta_and_bytedance_get_a_number_of_their_own(): void {
 		$list = $this->build(
 			array(
 				$this->row( '2026-12-26', 'meta-externalagent', 9, 1798250000, false ),
 				$this->row( '2026-12-27', 'meta-externalagent', 4, 1798250000, false ),
 			)
 		);
-		$this->assertSame( array( array( 'label' => 'Meta', 'visits' => 13 ) ), $list['not_confirmed'] );
-		$this->assertNotContains( 'Meta', $list['none'] );
-		$this->assertContains( 'ByteDance', $list['none'] );
+		$this->assertSame( array( array( 'label' => 'Meta', 'visits' => 13 ), array( 'label' => 'ByteDance', 'visits' => 0 ) ), $list['not_confirmed'] );
+		$this->assertSame( array(), array_intersect( array( 'Meta', 'ByteDance' ), $list['none'] ) );
 		$this->assertSame( array(), $list['groups'] );
 	}
 
@@ -100,6 +100,14 @@ class VisitListTest extends TestCase {
 		$this->assertSame( array( 'Claude (Claude-User)' ), $list['maybe'] );
 		$this->assertNotContains( 'Apple', $list['none'] );
 		$this->assertContains( 'Claude (Claude-SearchBot)', $list['none'] );
+	}
+
+	public function test_a_row_knows_that_a_log_has_refusals_that_are_not_in_its_numbers(): void {
+		$rows = array( $this->row( '2026-12-26', 'Applebot', 1 ), $this->row( '2026-12-26', 'Claude-User', 1 ), $this->row( '2026-12-26', 'GPTBot', 1 ) );
+		$list = $this->build( $rows, '2026-11-01', array( 'Applebot' ), array( 'Claude-User' ) );
+		$this->assertTrue( $list['groups']['search'][0]['in_log'] );
+		$this->assertTrue( $list['groups']['answers'][0]['in_log'] );
+		$this->assertFalse( $list['groups']['training'][0]['in_log'] );
 	}
 
 	public function test_a_bot_with_a_visit_is_in_no_other_list(): void {
@@ -139,7 +147,6 @@ class VisitListTest extends TestCase {
 
 	public function test_an_empty_table(): void {
 		$list = $this->build( array(), '' );
-		$this->assertSame( array( 0, array(), array() ), array( $list['since'], $list['groups'], $list['not_confirmed'] ) );
-		$this->assertContains( 'Meta', $list['none'] );
+		$this->assertSame( array( 0, array() ), array( $list['since'], $list['groups'] ) );
 	}
 }

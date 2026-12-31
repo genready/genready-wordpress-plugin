@@ -102,6 +102,7 @@ trait BotsScreen {
 				'last_at'   => $this->now - 2 * 86400,
 				'days'      => array_merge( array_fill( 0, 27, 0 ), array( 100, 0, 15 ) ),
 				'has_pages' => true,
+				'in_log'    => false,
 			),
 			$changes
 		);

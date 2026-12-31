@@ -35,7 +35,8 @@ final class VisitList {
 	 * @return array since (Unix time: start of the first day that has a count when the window starts earlier, else 0),
 	 *               groups (group id => rows, the newest visit first, only groups with a row), and the labels of the
 	 *               bots without a confirmed visit: none, logged and maybe. not_confirmed: label and visits of the
-	 *               bots whose operator publishes no addresses. A row has bot, label, visits, last_at, has_pages and
+	 *               bots whose operator publishes no addresses. A row has bot, label, visits, last_at, has_pages,
+	 *               in_log (whether the log of a firewall can have refusals that are not in these numbers) and
 	 *               days (one entry for each day, the oldest first: visits, or null for a day before the first count).
 	 */
 	public static function build( array $rows, string $first_day, int $now, array $logged, array $maybe ): array {
@@ -58,7 +59,7 @@ final class VisitList {
 				$unproven[ $bot ] = ( $unproven[ $bot ] ?? 0 ) + $row['visits'];
 				continue;
 			}
-			$seen[ $bot ]                   = $seen[ $bot ] ?? self::row( $bot, $empty );
+			$seen[ $bot ]                   = $seen[ $bot ] ?? self::row( $bot, $empty, in_array( $bot, array_merge( $logged, $maybe ), true ) );
 			$seen[ $bot ]['visits']        += $row['visits'];
 			$seen[ $bot ]['last_at']        = max( $seen[ $bot ]['last_at'], $row['last_at'] );
 			$seen[ $bot ]['days'][ $place ] = (int) $seen[ $bot ]['days'][ $place ] + $row['visits'];
@@ -85,10 +86,11 @@ final class VisitList {
 	/**
 	 * A bot without a visit.
 	 *
-	 * @param string $bot  Bot id.
-	 * @param array  $days The days of the window.
+	 * @param string $bot    Bot id.
+	 * @param array  $days   The days of the window.
+	 * @param bool   $in_log Whether a log can have refusals of this bot that we did not count.
 	 */
-	private static function row( string $bot, array $days ): array {
+	private static function row( string $bot, array $days, bool $in_log ): array {
 		return array(
 			'bot'       => $bot,
 			'label'     => Catalog::BOTS[ $bot ]['label'],
@@ -96,6 +98,7 @@ final class VisitList {
 			'last_at'   => 0,
 			'days'      => $days,
 			'has_pages' => 'engines' !== Catalog::BOTS[ $bot ]['group'], // VisitStore keeps no page of Google and Bing.
+			'in_log'    => $in_log,
 		);
 	}
 
@@ -149,10 +152,10 @@ final class VisitList {
 				$lists['logged'][] = $id;
 			} elseif ( in_array( $id, $maybe, true ) ) {
 				$lists['maybe'][] = $id;
-			} elseif ( null === $bot['list'] && isset( $unproven[ $id ] ) ) {
+			} elseif ( null === $bot['list'] ) { // We can never confirm it, so it is not in "none".
 				$not_confirmed[] = array(
 					'label'  => $bot['label'],
-					'visits' => $unproven[ $id ],
+					'visits' => $unproven[ $id ] ?? 0,
 				);
 			} else {
 				$lists['none'][] = $id;

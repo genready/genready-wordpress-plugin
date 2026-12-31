@@ -740,6 +740,11 @@
 	height: 100%;
 }
 
+.genready-bots__in-log {
+	grid-column: 1 / -1;
+	order: 1;
+}
+
 .genready-bots__pages[open] {
 	grid-column: 1 / -1;
 }
