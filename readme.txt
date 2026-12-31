@@ -4,7 +4,7 @@ Tags: ai readiness, agent readiness, ai search, ai crawlers, structured data
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,17 +30,18 @@ The plugin shows the result inside WordPress.
 * One click in the plugin makes the account and saves your site and your results.
 * 25 scans a month of any page, 1 API credit each.
 
-= Which AI bots does your site refuse? =
+= Which AI bots visit your site, and which ones does it refuse? =
 
-A security plugin or a rule on your server can refuse ChatGPT, Claude or Google without telling you. The "AI bots" tab shows which bots your site refuses and what you can change. When the plugin can tell, it also names what refuses them. This is free and works without an account.
+The "AI bots" tab shows which AI bots came to your site in the last 30 days, how often, and when each one came last. Open a bot to see its pages. The tab also finds bots that a security plugin or a rule on your server refuses without telling you, and says what you can change. This is free and works without an account.
 
 The check is off until an administrator turns it on. It then counts the visits of 17 known AI and search bots on your own site.
 
 It has limits:
 
 * It does not work on a multisite network.
-* A page cache can answer a visit before WordPress starts. The check does not count that visit.
+* A page cache can answer a visit before WordPress starts. The check does not see that visit. The numbers can be too low on a site with a page cache.
 * A refusal by your host or by Cloudflare never reaches WordPress, so the check cannot see it.
+* Google and Bing have no list of pages. Meta and ByteDance do not publish the addresses of their bots, so the tab shows their visits as "Not confirmed".
 
 = With GenReady Pro and Agency =
 
@@ -196,8 +197,12 @@ The plugin includes Parsedown 1.8.0 (MIT license) to format text.
 3. The robots.txt fix: preview the change, then click Apply.
 4. Start without an account: enter any public page on your site and check its AI readiness.
 5. The "AI bots" tab: which AI bot your site refuses, what refuses it, and how to fix it.
+6. The "AI bots" tab: which AI bots visited your site, with a bar for each day.
 
 == Changelog ==
+
+= 1.4.0 =
+* The "AI bots" tab now shows which AI bots visited your site in the last 30 days, and the pages they opened. The check stores nothing new.
 
 = 1.3.1 =
 * New screenshot of the "AI bots" tab, and the new address of the source code. The features do not change.
