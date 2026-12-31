@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { helper, login, openGenReady, turnBotsOn, visitAs } from '../lib/helpers';
+import { CHATGPT, helper, login, openGenReady, turnBotsOn, visitAs } from '../lib/helpers';
 
 // The tab "AI bots" on a real WordPress (blueprints/bots.json). The plugin "E2E Refuser" answers 403 to each
 // visit with the name Googlebot. The tests build on each other, so they run in this order on one site.
@@ -97,10 +97,26 @@ test('the plugin folder is gone and the must-use file stays: the site works with
 	expect((await tools.bots()).rows.some((row) => row.bot === 'bingbot')).toBe(true);
 });
 
+test('a visit of ChatGPT: the list shows the bot, and its pages after a click', async ({ page }) => {
+	const bot = page.locator('.genready-bots__visitor', { hasText: 'ChatGPT-User' });
+	expect((await visitAs('ChatGPT-User', '/sample-page/', CHATGPT)).status).toBe(200);
+	await login(page);
+	await openGenReady(page, 'bots');
+	await expect(page.getByRole('heading', { name: 'AI bots that visited your site' })).toBeVisible();
+	await expect(bot).toContainText('1 visit seen');
+	await expect(bot).not.toContainText('/sample-page/');
+	await bot.locator('summary').click();
+	await expect(bot.locator('code', { hasText: '/sample-page/' })).toBeVisible();
+	await expect(page.locator('.genready-bots__visitor', { hasText: 'Googlebot' }).locator('summary')).toHaveCount(0);
+	const { rows } = await (await helper(page)).bots();
+	expect(rows.find((row) => row.bot === 'ChatGPT-User')).toMatchObject({ confirmed: '1', outcome: 'read', status: '200', path: '/sample-page/', visits: '1' });
+	expect(JSON.stringify(rows)).not.toContain('104.208');
+});
+
 test('Turn off deletes the file, the table and the event', async ({ page }) => {
 	await login(page);
 	await turnOff(page);
-	await expect(page.getByRole('heading', { name: 'Does your site refuse AI bots?' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Which AI bots visit your site, and which ones does it refuse?' })).toBeVisible();
 	expect(await (await helper(page)).bots()).toEqual(NOTHING);
 });
 

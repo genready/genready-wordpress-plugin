@@ -51,9 +51,12 @@ export async function turnBotsOn(page: Page): Promise<void> {
 
 /** A published address of Googlebot. The plugin trusts X-Forwarded-For here, because the Playground sees 127.0.0.1. */
 export const GOOGLE = '66.249.66.1';
+/** A published address of ChatGPT-User (data/bot-lists.json). */
+export const CHATGPT = '104.208.184.193';
 export const AGENTS = {
 	Googlebot: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
 	bingbot: 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
+	'ChatGPT-User': 'Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot',
 	browser: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
 };
 
