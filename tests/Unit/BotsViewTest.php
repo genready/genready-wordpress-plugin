@@ -58,7 +58,8 @@ class BotsViewTest extends TestCase {
 	public function test_off_says_what_the_check_does_before_the_button(): void {
 		$text   = $this->text( array( 'on' => false ) );
 		$button = strrpos( $text, 'Turn on' );
-		$this->assertStringContainsString( 'Does your site refuse AI bots?', $text );
+		$this->assertStringContainsString( 'Which AI bots visit your site, and which ones does it refuse?', $text );
+		$this->assertStringContainsString( 'which pages they open', $text );
 		foreach ( array( '17 known bots', 'your own database', '30 days', 'IP addresses', 'wp-content/mu-plugins', 'genready.ai', 'soon after you turn on the check', 'after an update or a new activation of the plugin', 'once a week', 'the IP address of your server and the plugin version, but not your site address', 'without a GenReady account' ) as $promise ) {
 			$at = strpos( $text, $promise );
 			$this->assertNotFalse( $at, $promise );
@@ -125,8 +126,6 @@ class BotsViewTest extends TestCase {
 		$this->assertStringNotContainsString( 'come back later', $text );
 		$this->assertStringContainsString( 'No confirmed visit yet 21 visits used the name of an AI bot', $text );
 		$this->assertStringContainsString( 'We then cannot tell if your site refuses real bots.', $text );
-		$this->assertStringContainsString( 'ChatGPT and Googlebot', $text );
-		$this->assertStringContainsString( 'We cannot confirm Meta', $text );
 		$this->assertStringNotContainsString( 'They are not in these numbers', $text, 'Said once is enough.' );
 		$this->assertStringContainsString( '1 visit used the name of an AI bot', $this->text( array( 'unconfirmed' => 1 ) ) );
 	}
@@ -322,8 +321,8 @@ class BotsViewTest extends TestCase {
 			)
 		);
 		$this->assertStringContainsString( 'Came, but got no page Apple It got', $text );
-		$this->assertStringContainsString( 'No confirmed visit yet Mistral', $text );
-		$this->assertStringContainsString( 'Meta and ByteDance', $text );
+		$this->assertStringNotContainsString( 'Mistral', $text, 'The list of visitors names these bots.' );
+		$this->assertStringNotContainsString( 'ByteDance', $text );
 		$this->assertStringContainsString( 'Googlebot: 1,050 visits', $text );
 		$this->assertStringContainsString( '21 visits used the name of a bot', $text );
 		$this->assertStringContainsString( 'Wordfence refused 40 visits', $text );
@@ -448,6 +447,111 @@ class BotsViewTest extends TestCase {
 		$names = array_map( 'strip_tags', $found[1] );
 		$this->assertSame( $names, array_values( array_unique( $names ) ), 'Each "How to fix" says for what.' );
 		preg_match_all( '/ id="([^"]+)"/', $html, $ids );
+		$this->assertSame( $ids[1], array_values( array_unique( $ids[1] ) ) );
+	}
+
+	// The list of visitors.
+
+	const LIST_TITLE = 'AI bots that visited your site';
+
+	private function visitors( array $changes = array(), array $data = array() ): array {
+		return array_merge( array( 'visits' => 5, 'visitors' => $this->screen_visitors( $changes ) ), $data );
+	}
+
+	public function test_the_list_names_the_bot_its_last_visit_and_its_visits(): void {
+		$text = $this->text( $this->visitors( array(), array( 'caches' => array( 'WP Rocket' ) ) ) );
+		foreach ( array( self::LIST_TITLE . ' Last 30 days WP Rocket answers many visits from its cache.', 'Answers a user now ChatGPT ChatGPT-User', 'Last visit: 2 days ago', '115 visits seen', 'Visits on 2 of 30 days', 'Google and Bing Googlebot Last visit', 'No confirmed visit yet Mistral', 'A day without a bar does not prove that the bot stayed away.' ) as $part ) {
+			$this->assertStringContainsString( $part, $text );
+		}
+		$this->assertStringNotContainsString( 'Googlebot Googlebot', $text );
+		$this->assertStringNotContainsString( 'Perhaps refused', $text );
+	}
+
+	/** @dataProvider places_of_the_list */
+	public function test_a_problem_stands_before_the_list( array $data, bool $is_first ): void {
+		$text = $this->text( $this->visitors( array(), $data ) );
+		$this->assertStringContainsString( 'Refusals Last 7 days', $text );
+		$this->assertSame( $is_first, strpos( $text, self::LIST_TITLE ) < strpos( $text, 'Refusals Last 7 days' ) );
+	}
+
+	public function places_of_the_list(): array {
+		$this->now = 1798372800;
+		return array(
+			'nothing wrong'     => array( array( 'clear' => array( 'ChatGPT' ) ), true ),
+			'a training rule'   => array( array( 'rules' => array( $this->screen_rule( array( 'warn' => false ) ) ) ), true ),
+			'a refused bot'     => array( array( 'refused' => array( $this->screen_line() ) ), false ),
+			'a rule'            => array( array( 'rules' => array( $this->screen_rule() ) ), false ),
+			'a problem'         => array( array( 'problem' => 'not_started' ), false ),
+			'a part that fails' => array( array( 'failed' => array( 'rules' ) ), false ),
+		);
+	}
+
+	/** @dataProvider no_list */
+	public function test_no_card_without_a_visitor( array $data ): void {
+		$this->assertStringNotContainsString( self::LIST_TITLE, $this->text( $data ) );
+	}
+
+	public function no_list(): array {
+		$empty = array( 'since' => 0, 'groups' => array(), 'none' => array( 'ChatGPT' ), 'logged' => array( 'Apple' ), 'maybe' => array(), 'not_confirmed' => array() );
+		return array(
+			'off'             => array( array( 'on' => false ) ),
+			'no data'         => array( array() ),
+			'nobody came yet' => array( array( 'visitors' => $empty ) ),
+		);
+	}
+
+	public function test_a_quiet_week_does_not_say_that_no_bot_ever_came(): void {
+		$text = $this->text( $this->visitors( array(), array( 'visits' => 0 ) ) );
+		$this->assertStringContainsString( 'No visit in the last 7 days No AI bot reached WordPress in the last 7 days. The list on this page shows earlier visits.', $text );
+		$this->assertStringNotContainsString( 'we have not seen an AI bot yet', $text );
+		$this->assertStringNotContainsString( 'No visit yet', $text );
+	}
+
+	public function test_a_week_without_proof_after_earlier_visitors(): void {
+		$text = $this->text( $this->visitors( array( 'none' => array() ), array( 'visits' => 0, 'unconfirmed' => 21 ) ) );
+		$this->assertStringContainsString( 'No confirmed visit in the last 7 days 21 visits used the name of an AI bot', $text );
+		$this->assertStringNotContainsString( 'No confirmed visit yet', $text );
+	}
+
+	public function test_only_a_bot_with_pages_can_be_opened(): void {
+		$html = $this->html( $this->visitors() );
+		preg_match_all( '/data-genready-pages="([^"]*)"/', $html, $found );
+		$this->assertSame( array( 'ChatGPT-User' ), $found[1] );
+		$this->assertStringContainsString( 'data-genready-field="pages" aria-live="polite"', $html );
+		$this->assertStringContainsString( 'Pages that ChatGPT opened', $this->text( $this->visitors() ) );
+	}
+
+	public function test_an_id_that_the_name_has_already_is_not_shown_twice(): void {
+		$row  = $this->screen_visitor( array( 'bot' => 'Claude-SearchBot', 'label' => 'Claude (Claude-SearchBot)' ) );
+		$text = $this->text( $this->visitors( array( 'groups' => array( 'search' => array( $row ) ) ) ) );
+		$this->assertStringContainsString( 'AI search Claude (Claude-SearchBot) Last visit', $text );
+	}
+
+	public function test_the_strip_has_a_bar_for_each_day(): void {
+		$days = array_merge( array( null, 0, 1, 50, 100 ), array_fill( 0, 25, 0 ) );
+		$html = $this->html( $this->visitors( array( 'groups' => array( 'answers' => array( $this->screen_visitor( array( 'days' => $days ) ) ) ) ) ) );
+		$this->assertSame( 1, preg_match( '#<div class="genready-bots__days" aria-hidden="true">(.*?)</div>#s', $html, $strip ) );
+		$this->assertSame( 30, substr_count( $strip[1], '<span' ) );
+		$this->assertStringStartsWith( '<span class="is-unknown"></span><span></span><span style="height: 8%"></span><span style="height: 50%"></span><span style="height: 100%"></span>', trim( $strip[1] ) );
+	}
+
+	public function test_the_bots_without_a_confirmed_visit_have_reasons(): void {
+		$text = $this->text( $this->visitors( array( 'groups' => array(), 'logged' => array( 'Apple' ), 'maybe' => array( 'ClaudeBot' ), 'not_confirmed' => array( array( 'label' => 'Meta', 'visits' => 1300 ), array( 'label' => 'ByteDance', 'visits' => 1 ) ) ) ) );
+		$this->assertStringContainsString( 'Only refused visits Apple They are in the log of your firewall. See the refusals on this page.', $text );
+		$this->assertStringContainsString( 'Perhaps refused ClaudeBot The log of your firewall does not say which bot it was.', $text );
+		$this->assertStringContainsString( 'Not confirmed Meta: 1,300 visits ByteDance: 1 visit These companies do not publish the addresses of their bots', $text );
+		$this->assertStringNotContainsString( 'visits seen', $text );
+		$this->assertStringNotContainsString( 'A day without a bar', $text );
+	}
+
+	public function test_names_in_the_list_are_escaped(): void {
+		$row  = $this->screen_visitor( array( 'bot' => self::XSS . '"', 'label' => self::XSS ) );
+		$html = $this->html( $this->visitors( array( 'groups' => array( 'search' => array( $row ) ), 'none' => array( self::XSS ), 'logged' => array( self::XSS ), 'maybe' => array( self::XSS ), 'not_confirmed' => array( array( 'label' => self::XSS, 'visits' => 2 ) ) ), array( 'caches' => array( self::XSS ) ) ) );
+		$this->assertStringNotContainsString( '<script', $html );
+	}
+
+	public function test_the_ids_of_the_page_are_unique_with_the_list(): void {
+		preg_match_all( '/ id="([^"]+)"/', $this->html( $this->visitors() ), $ids );
 		$this->assertSame( $ids[1], array_values( array_unique( $ids[1] ) ) );
 	}
 }

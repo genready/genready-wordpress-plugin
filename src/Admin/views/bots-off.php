@@ -31,8 +31,8 @@ $facts = array(
 );
 ?>
 <section class="genready-card" aria-labelledby="genready-bots-intro">
-	<h2 id="genready-bots-intro"><?php esc_html_e( 'Does your site refuse AI bots?', 'genready' ); ?></h2>
-	<p class="genready-bots__lead"><?php esc_html_e( 'A security plugin or a rule on your server can refuse ChatGPT, Claude or Google without telling you. This check shows which bots are refused, what refuses them, and what you can change.', 'genready' ); ?></p>
+	<h2 id="genready-bots-intro"><?php esc_html_e( 'Which AI bots visit your site, and which ones does it refuse?', 'genready' ); ?></h2>
+	<p class="genready-bots__lead"><?php esc_html_e( 'This check shows which AI bots come to your site, how often, and which pages they open. It also finds bots that a security plugin or a rule on your server refuses without telling you, and says what you can change.', 'genready' ); ?></p>
 	<dl class="genready-bots__facts">
 		<?php foreach ( $facts as $name => $text ) : ?>
 			<div>

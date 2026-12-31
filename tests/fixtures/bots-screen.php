@@ -75,7 +75,40 @@ trait BotsScreen {
 		);
 	}
 
+	/** The list of visitors: ChatGPT, 2 days ago, and Googlebot. */
+	private function screen_visitors( array $changes = array() ): array {
+		return array_merge(
+			array(
+				'since'         => 0,
+				'groups'        => array(
+					'answers' => array( $this->screen_visitor() ),
+					'engines' => array( $this->screen_visitor( array( 'bot' => 'Googlebot', 'label' => 'Googlebot', 'visits' => 3079, 'has_pages' => false ) ) ),
+				),
+				'none'          => array( 'Mistral' ),
+				'logged'        => array(),
+				'maybe'         => array(),
+				'not_confirmed' => array(),
+			),
+			$changes
+		);
+	}
+
+	private function screen_visitor( array $changes = array() ): array {
+		return array_merge(
+			array(
+				'bot'       => 'ChatGPT-User',
+				'label'     => 'ChatGPT',
+				'visits'    => 115,
+				'last_at'   => $this->now - 2 * 86400,
+				'days'      => array_merge( array_fill( 0, 27, 0 ), array( 100, 0, 15 ) ),
+				'has_pages' => true,
+			),
+			$changes
+		);
+	}
+
 	private function screen_line( array $changes = array() ): array {
+
 		return array_merge(
 			array(
 				'key'      => 'Googlebot',

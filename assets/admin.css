@@ -690,6 +690,60 @@
 	margin-bottom: 8px;
 }
 
+/* One bot in one row: name, last visit, visits, a bar for each day, and its pages. */
+.genready-admin .genready-bots__visitors h3 {
+	margin-top: 20px;
+}
+
+.genready-admin .genready-bots__visitor-list {
+	margin: 0 0 12px;
+}
+
+.genready-admin .genready-bots .genready-bots__visitor {
+	align-items: center;
+	border-top: 1px solid #f0f0f1;
+	display: grid;
+	gap: 4px 24px;
+	grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 8rem 150px 5rem;
+	margin: 0;
+	max-width: none;
+	padding: 8px 0;
+}
+
+.genready-admin .genready-bots .genready-bots__visitor > p {
+	font-variant-numeric: tabular-nums;
+	margin: 0;
+}
+
+.genready-bots__name,
+.genready-bots__pages {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.genready-bots__days {
+	align-items: flex-end;
+	border-bottom: 1px solid var(--genready-border);
+	display: flex;
+	gap: 1px;
+	height: 28px;
+}
+
+.genready-bots__days span {
+	background: #2271b1;
+	flex: 1 1 0;
+}
+
+/* The check was not on yet: hatched, so it does not look like a day without a visit. */
+.genready-bots__days .is-unknown {
+	background: repeating-linear-gradient(135deg, #dcdcde 0 1px, transparent 1px 4px);
+	height: 100%;
+}
+
+.genready-bots__pages[open] {
+	grid-column: 1 / -1;
+}
+
 .genready-bots__confirm {
 	background: #fff;
 	border: 1px solid var(--genready-border);
@@ -705,4 +759,13 @@
 	.genready-bots .button {
 		white-space: normal;
 	}
+
+	.genready-admin .genready-bots .genready-bots__visitor {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.genready-bots__days {
+		max-width: 240px;
+	}
+
 }
