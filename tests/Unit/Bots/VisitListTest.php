@@ -38,10 +38,12 @@ class VisitListTest extends TestCase {
 		$this->assertSame( 1798243200, $list['since'] );
 	}
 
-	// The first day of the window is inside, so the title names it. One day earlier is outside.
-	public function test_the_start_counts_only_inside_the_window(): void {
+	// VisitStore deletes older days. So after a month the first count is on the first day of the window, and the title
+	// must say "Last 30 days" then.
+	public function test_the_start_is_named_only_when_a_day_of_the_window_is_missing(): void {
 		$rows = array( $this->row( '2026-12-27', 'GPTBot', 1 ) );
-		$this->assertSame( 1798372800 - 43200 - 29 * 86400, $this->build( $rows, '2026-11-28' )['since'] );
+		$this->assertSame( 1798372800 - 43200 - 28 * 86400, $this->build( $rows, '2026-11-29' )['since'] );
+		$this->assertSame( 0, $this->build( $rows, '2026-11-28' )['since'] );
 		$this->assertSame( 0, $this->build( $rows, '2026-11-27' )['since'] );
 	}
 

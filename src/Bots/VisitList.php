@@ -32,7 +32,7 @@ final class VisitList {
 	 * @param int      $now       Unix time.
 	 * @param string[] $logged    Bot ids that the log of a firewall shows as refused.
 	 * @param string[] $maybe     Bot ids that an entry in such a log can mean, or another bot of the same company.
-	 * @return array since (Unix time: start of the first day that has a count when it is inside the window, else 0),
+	 * @return array since (Unix time: start of the first day that has a count when the window starts earlier, else 0),
 	 *               groups (group id => rows, the newest visit first, only groups with a row), and the labels of the
 	 *               bots without a confirmed visit: none, logged and maybe. not_confirmed: label and visits of the
 	 *               bots whose operator publishes no addresses. A row has bot, label, visits, last_at, has_pages and
@@ -65,7 +65,7 @@ final class VisitList {
 		}
 		return array_merge(
 			array(
-				'since'  => '' !== $first_day && $first >= $start ? $first : 0,
+				'since'  => '' !== $first_day && $first > $start ? $first : 0,
 				'groups' => self::groups( $seen ),
 			),
 			self::without_visit( $seen, $unproven, $logged, $maybe )
