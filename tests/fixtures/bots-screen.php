@@ -68,6 +68,7 @@ trait BotsScreen {
 				'caches'           => array(),
 				'unconfirmed'      => 0,
 				'low_memory'       => false,
+				'visitors'         => null,
 				'failed'           => array(),
 			),
 			$changes
