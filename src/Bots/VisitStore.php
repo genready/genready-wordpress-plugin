@@ -206,6 +206,89 @@ final class VisitStore {
 	}
 
 	/**
+	 * The visits of each bot on each day. The order of the primary key gives the groups, so MySQL needs no sorting.
+	 *
+	 * @param string $since_day First day, as Y-m-d (UTC).
+	 * @return array[]|null Rows: day (Y-m-d), bot, confirmed (bool), visits (int), last_at (int, Unix time). Null when the
+	 *                      counts cannot be read. An empty list means that nothing was counted.
+	 */
+	public function days( string $since_day ): ?array {
+		if ( ! $this->is_day( $since_day ) ) {
+			return null;
+		}
+		$rows = $this->guarded(
+			function ( $db ) use ( $since_day ) {
+				$table = $this->table( $db );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name is the prefix and a constant.
+				$rows = $db->get_results( $db->prepare( "SELECT day, bot, confirmed, SUM(visits) AS visits, MAX(last_at) AS last_at FROM {$table} WHERE day >= %s GROUP BY day, bot, confirmed ORDER BY day, bot, confirmed", $since_day ), ARRAY_A );
+				return empty( $db->last_error ) ? $rows : null;
+			},
+			null
+		);
+		if ( ! is_array( $rows ) ) {
+			return null;
+		}
+		$list = array();
+		foreach ( $rows as $row ) {
+			$list[] = array(
+				'day'       => (string) $row['day'],
+				'bot'       => (string) $row['bot'],
+				'confirmed' => 1 === (int) $row['confirmed'],
+				'visits'    => (int) $row['visits'],
+				'last_at'   => (int) $row['last_at'],
+			);
+		}
+		return $list;
+	}
+
+	/**
+	 * The pages that a bot opened, the newest visit first. A page has one row for each answer that the bot got.
+	 *
+	 * @param string $bot       Bot id. The table has no pages of Google and Bing.
+	 * @param string $since_day First day, as Y-m-d (UTC).
+	 * @param int    $limit     Most rows to return (at most MAX_PAGE_LIST).
+	 * @return array|null pages (rows: path, outcome, status (int), visits (int), last_at (int, Unix time)) and without_page
+	 *                    (int, visits that were counted without their page). Null when they cannot be read.
+	 */
+	public function pages( string $bot, string $since_day, int $limit ): ?array {
+		if ( $limit < 1 || ! $this->is_day( $since_day ) || 'engines' === ( Catalog::BOTS[ $bot ]['group'] ?? 'engines' ) ) {
+			return null;
+		}
+		$limit = min( $limit, self::MAX_PAGE_LIST );
+		$found = $this->guarded(
+			function ( $db ) use ( $bot, $since_day, $limit ) {
+				$table = $this->table( $db );
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name is the prefix and a constant.
+				$rows = $db->get_results( $db->prepare( "SELECT path, outcome, status, SUM(visits) AS visits, MAX(last_at) AS last_at FROM {$table} WHERE bot = %s AND day >= %s AND confirmed = %d AND path_hash <> %s GROUP BY path_hash, path, outcome, status ORDER BY last_at DESC, path ASC LIMIT %d", $bot, $since_day, 1, '', $limit ), ARRAY_A );
+				if ( ! is_array( $rows ) || ! empty( $db->last_error ) ) {
+					return null;
+				}
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- the table name is the prefix and a constant.
+				$without = $db->get_var( $db->prepare( "SELECT SUM(visits) FROM {$table} WHERE bot = %s AND day >= %s AND confirmed = %d AND path_hash = %s", $bot, $since_day, 1, '' ) );
+				return empty( $db->last_error ) ? array( $rows, (int) $without ) : null;
+			},
+			null
+		);
+		if ( null === $found ) {
+			return null;
+		}
+		$pages = array();
+		foreach ( $found[0] as $row ) {
+			$pages[] = array(
+				'path'    => (string) $row['path'],
+				'outcome' => (string) $row['outcome'],
+				'status'  => (int) $row['status'],
+				'visits'  => (int) $row['visits'],
+				'last_at' => (int) $row['last_at'],
+			);
+		}
+		return array(
+			'pages'        => $pages,
+			'without_page' => $found[1],
+		);
+	}
+
+	/**
 	 * The first day that has a count. Only for the screen: the counts say nothing about the days before it.
 	 *
 	 * @return string Y-m-d (UTC), or '' when there is no count.
