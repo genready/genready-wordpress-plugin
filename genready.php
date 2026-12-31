@@ -3,7 +3,7 @@
  * Plugin Name:       GenReady – AI Search & Agent Readiness
  * Plugin URI:        https://genready.ai/wordpress
  * Description:       See how AI search engines and agents read your site, and apply GenReady's fixes for robots.txt, structured data and llms.txt.
- * Version:           1.2.3
+ * Version:           1.3.0
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            GenReady
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'GENREADY_VERSION', '1.2.3' );
+define( 'GENREADY_VERSION', '1.3.0' );
 define( 'GENREADY_FILE', __FILE__ );
 define( 'GENREADY_DIR', __DIR__ );
 if ( ! defined( 'GENREADY_API_BASE' ) ) {
@@ -39,4 +39,31 @@ spl_autoload_register(
 
 if ( ! defined( 'GENREADY_TESTING' ) && ! defined( 'GENREADY_UNINSTALLING' ) ) {
 	add_action( 'plugins_loaded', array( \GenReady\Plugin::instance(), 'boot' ) );
+	register_activation_hook(
+		__FILE__,
+		static function () {
+			\GenReady\Bots\Check::create()->activate();
+		}
+	);
+	register_deactivation_hook(
+		__FILE__,
+		static function () {
+			\GenReady\Bots\Check::create()->deactivate();
+		}
+	);
+
+	/*
+	 * The late start of the bot recorder, when the must-use file did not start it. This runs on every
+	 * visit. The option (Bots\Check::OPTION) does not exist while the check is off, and get_option()
+	 * makes a query for a missing option. The list of autoloaded options is in memory already.
+	 */
+	if ( ! defined( 'GENREADY_BOTS_STARTED' ) && '1' === ( wp_load_alloptions()['genready_bots_on'] ?? '' ) && ! is_multisite() && is_readable( __DIR__ . '/src/Bots/start.php' ) ) {
+		$genready_bots_mode = 'late';
+		try {
+			include __DIR__ . '/src/Bots/start.php';
+		} catch ( \Throwable $genready_bots_error ) {
+			unset( $genready_bots_error ); // A broken file, for example after half an update, costs only the counts.
+		}
+		unset( $genready_bots_mode );
+	}
 }

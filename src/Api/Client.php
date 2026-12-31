@@ -146,10 +146,16 @@ class Client {
 	 * from a live site.
 	 */
 	private function insecure_base(): ?ApiError {
-		if ( 0 === stripos( $this->api_base(), 'https://' ) ) {
-			return null;
-		}
-		return in_array( wp_get_environment_type(), array( 'local', 'development' ), true ) ? null : new ApiError( null, 'INSECURE_BASE', '' );
+		return self::is_allowed_base( $this->api_base() ) ? null : new ApiError( null, 'INSECURE_BASE', '' );
+	}
+
+	/**
+	 * Whether we may call this address: HTTPS, or any address on a local or development site.
+	 *
+	 * @param string $base Start of the address.
+	 */
+	public static function is_allowed_base( string $base ): bool {
+		return 0 === stripos( $base, 'https://' ) || in_array( wp_get_environment_type(), array( 'local', 'development' ), true );
 	}
 
 	/**

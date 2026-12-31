@@ -514,3 +514,195 @@
 	color: #50575e;
 	display: block;
 }
+
+/* The tab "AI bots". One card, one row for each finding. Only the share of refused visits has a colour. */
+.genready-bots {
+	--genready-bots-refused: #b32d2e;
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+.genready-admin .genready-bots p,
+.genready-admin .genready-bots li,
+.genready-admin .genready-bots dd {
+	font-size: 14px;
+	line-height: 1.6;
+	max-width: 44rem;
+}
+
+.genready-admin .genready-bots p {
+	margin: 0 0 8px;
+}
+
+.genready-admin .genready-bots h2 {
+	font-size: 1.3em;
+	margin: 0 0 8px;
+}
+
+.genready-admin .genready-bots h3 {
+	font-size: 16px;
+	line-height: 1.4;
+	margin: 0 0 4px;
+	overflow-wrap: anywhere;
+}
+
+.genready-admin .genready-bots h4 {
+	margin: 12px 0 4px;
+}
+
+.genready-bots__head {
+	align-items: baseline;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 16px;
+	justify-content: space-between;
+}
+
+.genready-admin .genready-bots .genready-bots__period,
+.genready-admin .genready-bots .genready-bots__quiet {
+	color: var(--genready-muted);
+}
+
+.genready-bots__line,
+.genready-bots__clear {
+	border-top: 1px solid #dcdcde;
+	padding: 16px 0;
+}
+
+.genready-admin .genready-bots .genready-bots__count {
+	font-weight: 600;
+}
+
+/* How much of the visits was refused. The sentence above it says the same in numbers. */
+.genready-bots__share {
+	background: #dcdcde;
+	height: 6px;
+	margin: 0 0 12px;
+	max-width: 44rem;
+}
+
+.genready-bots__share span {
+	background: var(--genready-bots-refused);
+	display: block;
+	height: 100%;
+	min-width: 3px;
+}
+
+.genready-bots__list {
+	list-style: disc;
+	margin: 0 0 8px;
+	padding-inline-start: 20px;
+}
+
+.genready-bots__fix ol {
+	margin: 8px 0;
+	padding-inline-start: 20px;
+}
+
+.genready-bots__list li,
+.genready-bots__fix li {
+	margin: 0 0 4px;
+}
+
+.genready-bots code {
+	overflow-wrap: anywhere;
+}
+
+.genready-bots summary {
+	color: #2271b1;
+	cursor: pointer;
+	width: fit-content;
+}
+
+.genready-bots summary:hover {
+	color: #135e96;
+}
+
+.genready-bots summary:focus-visible,
+.genready-bots__confirm:focus-visible {
+	box-shadow: 0 0 0 2px #2271b1;
+	outline: 2px solid transparent;
+}
+
+/* "How to fix" and the button side by side; the open steps take the whole row. */
+.genready-bots__actions {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+
+.genready-bots__fix[open] {
+	flex-basis: 100%;
+}
+
+.genready-bots__more {
+	border-top: 1px solid #dcdcde;
+	padding: 12px 0;
+}
+
+.genready-bots__more > .genready-bots__line {
+	margin-top: 12px;
+}
+
+.genready-bots__notice,
+.genready-bots__gaps {
+	border-inline-start: 4px solid #dba617;
+	margin: 0 0 16px;
+	padding: 4px 12px;
+}
+
+.genready-bots__facts {
+	border-top: 1px solid #dcdcde;
+	margin: 0 0 12px;
+}
+
+.genready-bots__facts > div {
+	border-bottom: 1px solid #f0f0f1;
+	display: grid;
+	gap: 0 24px;
+	grid-template-columns: 13rem minmax(0, 1fr);
+	padding: 10px 0;
+}
+
+.genready-bots__facts > div:last-child {
+	border-bottom: 0;
+}
+
+.genready-bots__facts dt {
+	font-weight: 600;
+	line-height: 1.6;
+}
+
+.genready-bots__facts dd {
+	margin: 0;
+}
+
+.genready-admin .genready-bots__facts dd p {
+	margin: 0;
+}
+
+.genready-bots__limits summary {
+	font-weight: 600;
+}
+
+.genready-bots__limits[open] summary {
+	margin-bottom: 8px;
+}
+
+.genready-bots__confirm {
+	background: #fff;
+	border: 1px solid var(--genready-border);
+	margin-top: 12px;
+	padding: 12px 16px 4px;
+}
+
+@media (max-width: 782px) {
+	.genready-bots__facts > div {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.genready-bots .button {
+		white-space: normal;
+	}
+}

@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, request, type APIRequestContext, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -8,6 +8,8 @@ export const API_BASE = 'http://127.0.0.1:5002';
 export const SITE = 'http://127.0.0.1:9411';
 export const REPORT_ID = '63720e48-6d92-4e0a-a862-a141951beb22';
 export const SEO = process.env.GENREADY_E2E_SEO || 'none';
+/** False on GitHub: no GenReady test server, so nothing can connect. A spec then tests only what works without it. */
+export const HAS_SERVER = process.env.GENREADY_E2E_SERVER !== '0';
 
 const TOOLS = process.env.GENREADY_E2E_TOOLS || join(__dirname, '../../.superpowers/sdd/2026-10-08-wordpress-plugin-b-plugin/e2e-tools');
 
@@ -30,7 +32,7 @@ export async function login(page: Page, user = 'admin'): Promise<void> {
 }
 
 /** Open a GenReady tab. `site` is a sub-site path such as '/site2' on a multisite network. */
-export async function openGenReady(page: Page, tab: 'overview' | 'fixes' | 'connection' = 'overview', site = ''): Promise<void> {
+export async function openGenReady(page: Page, tab: 'overview' | 'fixes' | 'connection' | 'bots' = 'overview', site = ''): Promise<void> {
 	const url = `${site}/wp-admin/options-general.php?page=genready&tab=${tab}`;
 	await page.goto(url);
 	if (!page.url().includes('page=genready')) {
@@ -39,6 +41,33 @@ export async function openGenReady(page: Page, tab: 'overview' | 'fixes' | 'conn
 	}
 	await expect(page.locator('.genready-admin h1')).toHaveText('GenReady');
 }
+
+/** The tab "AI bots": turn the check for refused bots on. */
+export async function turnBotsOn(page: Page): Promise<void> {
+	await openGenReady(page, 'bots');
+	await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+	await expect(page.locator('#genready-bots').getByRole('status')).toHaveText('The check is on.');
+}
+
+/** A published address of Googlebot. The plugin trusts X-Forwarded-For here, because the Playground sees 127.0.0.1. */
+export const GOOGLE = '66.249.66.1';
+export const AGENTS = {
+	Googlebot: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+	bingbot: 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)',
+	browser: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
+};
+
+/** One visit without cookies. */
+export async function visitAs(name: keyof typeof AGENTS, path = '/', address = GOOGLE): Promise<{ status: number; body: string; cookie: string | undefined }> {
+	const visitor = await request.newContext({ baseURL: SITE, userAgent: AGENTS[name], extraHTTPHeaders: { 'X-Forwarded-For': address } });
+	const response = await visitor.get(path);
+	const answer = { status: response.status(), body: await response.text(), cookie: response.headers()['set-cookie'] };
+	await visitor.dispose();
+	return answer;
+}
+
+/** What the check for refused bots keeps on the site. */
+export type BotsState = { file: boolean; table: boolean; columns: string[]; rows: Array<Record<string, string>>; event: boolean };
 
 /** Run seed-anon-scan.cjs (test DB only) and return its JSON line. */
 export function anonSeed(...args: string[]): any {
@@ -165,6 +194,25 @@ export class Helper {
 
 	permalinks(structure: string) {
 		return this.post('/permalinks', { structure });
+	}
+
+	bots(): Promise<BotsState> {
+		return this.get('/bots');
+	}
+
+	/** While on, WordPress cannot write files without a password. */
+	lockFiles(on: boolean) {
+		return this.post('/lock-files', { on });
+	}
+
+	/** Rename the plugin folder, as after a removal by FTP, or give the old name back. */
+	movePlugin(away: boolean) {
+		return this.post('/move-plugin', { away });
+	}
+
+	/** Write a line in debug.log and return the whole file. Without that line the log does not work. */
+	async debugLog(line: string): Promise<string> {
+		return (await this.post('/debug-log', { line })).content;
 	}
 
 	proofProbe(): Promise<{ first: number; second: number }> {

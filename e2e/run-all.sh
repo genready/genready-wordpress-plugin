@@ -88,6 +88,8 @@ run "seo-plugins (All in One SEO)" aioseo.json seo-plugins.spec.ts GENREADY_E2E_
 run "no-frontend-tracking" base.json no-frontend-tracking.spec.ts
 run "multisite" multisite.json multisite.spec.ts GENREADY_E2E_MULTISITE=1 GENREADY_E2E_SITE_URL=http://127.0.0.1
 run "uninstall (release copy)" uninstall.json uninstall.spec.ts "${COPY[@]}" GENREADY_E2E_MOUNT_AT=/e2e-src/genready
+run "bots (release copy)" bots.json bots.spec.ts "${COPY[@]}" GENREADY_E2E_MOUNT_AT=/e2e-src/genready
+run "bots (release copy)" bots.json bots.spec.ts "${COPY[@]}" GENREADY_E2E_MOUNT_AT=/e2e-src/genready GENREADY_E2E_PHP=7.4
 run "plugin-check (release copy)" plugin-check.json plugin-check.spec.ts "${COPY[@]}" GENREADY_E2E_PLUGIN_CHECK=1
 run "connect-key (release zip)" release.json connect-key.spec.ts "${ZIP[@]}"
 run "plugin-check (release zip)" release-plugin-check.json plugin-check.spec.ts "${ZIP[@]}" GENREADY_E2E_PLUGIN_CHECK=1
@@ -108,7 +110,7 @@ seed pro
 
 # admin.js busy states: a page without WordPress, no Playground needed.
 start=$(date +%s)
-if (cd "$E2E_DIR" && npx playwright test specs/admin-busy.spec.ts specs/onboarding-ui.spec.ts specs/overview-ui.spec.ts); then
+if (cd "$E2E_DIR" && npx playwright test specs/admin-busy.spec.ts specs/bots-ui.spec.ts specs/onboarding-ui.spec.ts specs/overview-ui.spec.ts); then
 	printf '| %-30s | %-26s | %-3s | PASS | %4ss |\n' "browser specs (no WordPress)" "-" "-" "$(($(date +%s) - start))" | tee -a "$SUMMARY"
 else
 	printf '| %-30s | %-26s | %-3s | FAIL | %4ss |\n' "browser specs (no WordPress)" "-" "-" "$(($(date +%s) - start))" | tee -a "$SUMMARY"

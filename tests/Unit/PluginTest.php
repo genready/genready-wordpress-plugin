@@ -2,9 +2,12 @@
 namespace GenReady\Tests\Unit;
 
 use Brain\Monkey;
+use GenReady\Tests\Fixtures\RecordingWpdb;
 use PHPUnit\Framework\TestCase;
 
 require_once dirname( __DIR__ ) . '/fixtures/http-doubles.php';
+require_once dirname( __DIR__ ) . '/fixtures/FakeWpdb.php';
+require_once dirname( __DIR__ ) . '/fixtures/RecordingWpdb.php';
 
 class PluginTest extends TestCase {
 	use ScriptedHttp;
@@ -25,7 +28,7 @@ class PluginTest extends TestCase {
 		Monkey\Functions\when( 'add_action' )->justReturn( true );
 		Monkey\Functions\when( 'add_filter' )->justReturn( true );
 		\GenReady\Plugin::instance()->boot();
-		$this->assertSame( '1.2.3', GENREADY_VERSION );
+		$this->assertSame( '1.3.0', GENREADY_VERSION );
 		$this->assertSame( 'https://genready.ai', GENREADY_API_BASE );
 	}
 
@@ -76,7 +79,7 @@ class PluginTest extends TestCase {
 		Monkey\Functions\expect( 'get_option' )->never();
 		Monkey\Functions\expect( 'wp_remote_request' )->never();
 		Monkey\Functions\when( 'add_filter' )->justReturn( true );
-		Monkey\Actions\expectAdded( 'rest_api_init' )->times( 3 );
+		Monkey\Actions\expectAdded( 'rest_api_init' )->times( 4 );
 		Monkey\Actions\expectAdded( 'admin_menu' )->once();
 		Monkey\Actions\expectAdded( 'admin_enqueue_scripts' )->once();
 		Monkey\Actions\expectAdded( 'admin_notices' )->once();
@@ -125,6 +128,7 @@ class PluginTest extends TestCase {
 
 	public function test_privacy_text_is_registered(): void {
 		Monkey\Functions\when( '__' )->returnArg( 1 );
+		Monkey\Functions\when( '_n' )->alias( function ( $one, $many, $count ) { return 1 === $count ? $one : $many; } );
 		Monkey\Functions\when( 'wpautop' )->alias( function ( $t ) { return '<p>' . $t . '</p>'; } );
 		Monkey\Functions\when( 'wp_kses_post' )->returnArg( 1 );
 		$given = null;
@@ -133,15 +137,107 @@ class PluginTest extends TestCase {
 		$this->assertSame( 'GenReady', $given[0] );
 		$this->assertStringContainsString( 'genready.ai', $given[1] );
 		$this->assertStringContainsString( 'no cookies', $given[1] );
+		$this->assertStringNotContainsString( 'does not collect data about visitors', $given[1] );
+		$promises = array(
+			'sends no data about visitors',
+			'off until an administrator turns it on',
+			'While it is off',
+			'While it is on',
+			'does not store the IP address',
+			'older than ' . \GenReady\Bots\VisitStore::KEEP_DAYS . ' days',
+			'once a week',
+			'the IP address of the server and the plugin version',
+			'Wordfence and All-In-One Security',
+		);
+		foreach ( $promises as $promise ) {
+			$this->assertStringContainsString( $promise, $given[1] );
+		}
 		$this->assertStringContainsString( 'Site administrators who use the plugin send site data to genready.ai, as the plugin readme describes.', $given[1] );
 	}
 
 	public function test_boot_registers_the_privacy_text_on_admin_init(): void {
 		Monkey\Functions\when( 'add_filter' )->justReturn( true );
-		// The OAuth callback handler and the privacy text both use admin_init.
-		Monkey\Actions\expectAdded( 'admin_init' )->twice();
+		// The OAuth callback handler, the privacy text and the bot check use admin_init.
+		Monkey\Actions\expectAdded( 'admin_init' )->times( 3 );
 		\GenReady\Plugin::instance()->boot();
 		$this->assertTrue( true );
+	}
+
+	public function test_boot_registers_the_weekly_event_of_the_bot_check_without_reading_an_option(): void {
+		Monkey\Functions\expect( 'get_option' )->never();
+		Monkey\Functions\when( 'add_filter' )->justReturn( true );
+		Monkey\Actions\expectAdded( \GenReady\Bots\Check::EVENT )->once();
+		\GenReady\Plugin::instance()->boot();
+		$this->addToAssertionCount( 1 );
+	}
+
+	/** What boot() hooks on an action. */
+	private function hooked( string $action ): array {
+		$found = array();
+		Monkey\Functions\when( 'add_filter' )->justReturn( true );
+		Monkey\Functions\when( 'add_action' )->alias(
+			function ( $name, $callback ) use ( &$found, $action ) {
+				if ( $action === $name ) {
+					$found[] = $callback;
+				}
+				return true;
+			}
+		);
+		\GenReady\Plugin::instance()->boot();
+		return $found;
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_admin_init_keeps_the_bot_check_right(): void {
+		define( 'WPMU_PLUGIN_DIR', ABSPATH . 'no-such-folder' );
+		Monkey\Functions\when( 'plugin_basename' )->justReturn( 'genready/genready.php' );
+		$callbacks = array_filter( $this->hooked( 'admin_init' ), function ( $callback ) { return $callback instanceof \Closure; } );
+		$this->assertCount( 1, $callbacks );
+		Monkey\Functions\when( 'is_multisite' )->justReturn( false );
+		Monkey\Functions\when( 'wp_doing_ajax' )->justReturn( false );
+		Monkey\Functions\when( 'current_user_can' )->justReturn( true );
+		Monkey\Functions\when( 'get_option' )->justReturn( '1' );
+		Monkey\Functions\when( 'wp_load_alloptions' )->justReturn( array() );
+		Monkey\Functions\when( 'wp_cache_delete' )->justReturn( true );
+		Monkey\Functions\when( 'wp_next_scheduled' )->justReturn( 1 );
+		$repaired = array();
+		Monkey\Functions\when( 'wp_set_option_autoload' )->alias( function ( $name ) use ( &$repaired ) { $repaired[] = $name; return true; } );
+		array_values( $callbacks )[0]();
+		$this->assertSame( array( \GenReady\Bots\Check::OPTION ), $repaired );
+	}
+
+	/**
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_the_weekly_event_runs_the_bot_check(): void {
+		define( 'WPMU_PLUGIN_DIR', ABSPATH . 'no-such-folder' );
+		Monkey\Functions\when( 'plugin_basename' )->justReturn( 'genready/genready.php' );
+		$callbacks = $this->hooked( \GenReady\Bots\Check::EVENT );
+		$this->assertCount( 1, $callbacks );
+		Monkey\Functions\when( 'is_multisite' )->justReturn( false );
+		$cleaned = array();
+		Monkey\Functions\when( 'wp_unschedule_hook' )->alias( function ( $hook ) use ( &$cleaned ) { $cleaned[] = $hook; return 1; } );
+		// The owner turned the check off: the table has no option, so the event cleans up.
+		$db = new class() extends RecordingWpdb {
+			/** @var string */
+			public $last_error = '';
+			public function get_var( $sql ) {
+				return null;
+			}
+		};
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- test double for $wpdb.
+		$GLOBALS['wpdb'] = $db;
+		try {
+			$callbacks[0]();
+		} finally {
+			unset( $GLOBALS['wpdb'] );
+		}
+		$this->assertSame( array( \GenReady\Bots\Check::EVENT ), $cleaned );
+		$this->assertCount( 1, $db->starting( 'DROP' ) );
 	}
 
 	// Fix round A, G5 L5: the client document is public only while it is needed.

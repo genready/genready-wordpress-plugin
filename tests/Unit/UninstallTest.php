@@ -2,12 +2,18 @@
 namespace GenReady\Tests\Unit;
 
 use Brain\Monkey;
+use GenReady\Bots\Check;
+use GenReady\Bots\EarlyFile;
+use GenReady\Bots\Lists;
+use GenReady\Bots\VisitStore;
 use GenReady\Fixes\FixStore;
 use GenReady\Tests\Fixtures\FakeWpdb;
+use GenReady\Tests\Fixtures\RecordingWpdb;
 use GenReady\Uninstaller;
 use PHPUnit\Framework\TestCase;
 
 require_once dirname( __DIR__ ) . '/fixtures/FakeWpdb.php';
+require_once dirname( __DIR__ ) . '/fixtures/RecordingWpdb.php';
 require_once dirname( __DIR__ ) . '/fixtures/fix-doubles.php';
 
 class UninstallTest extends TestCase {
@@ -19,6 +25,8 @@ class UninstallTest extends TestCase {
 	private $files;
 	/** @var FakeWpdb */
 	private $db;
+	/** @var EarlyFile A must-use file that only records its removal. */
+	private $early;
 	/** @var array<string, array> Recorded calls of the delete functions, by function name. */
 	private $calls = array();
 
@@ -36,11 +44,27 @@ class UninstallTest extends TestCase {
 		Monkey\Functions\when( 'is_multisite' )->justReturn( false );
 		$this->calls = array();
 		$calls       = &$this->calls;
-		foreach ( array( 'delete_post_meta_by_key', 'delete_transient', 'delete_metadata' ) as $function ) {
+		foreach ( array( 'delete_post_meta_by_key', 'delete_transient', 'delete_metadata', 'wp_unschedule_hook' ) as $function ) {
 			Monkey\Functions\when( $function )->alias( function () use ( &$calls, $function ) { $calls[ $function ][] = func_get_args(); return true; } );
 		}
 		$this->store = new FixStore();
 		$this->files = new MemoryFiles();
+		$this->early = new class() extends EarlyFile {
+			/** @var int */
+			public $removed = 0;
+			/** @var bool */
+			public $broken = false;
+
+			public function __construct() {}
+
+			public function remove(): bool {
+				++$this->removed;
+				if ( $this->broken ) {
+					throw new \RuntimeException( 'disk gone' );
+				}
+				return true;
+			}
+		};
 	}
 
 	protected function tearDown(): void {
@@ -59,7 +83,7 @@ class UninstallTest extends TestCase {
 	}
 
 	private function uninstaller( ?callable $revoke = null ): Uninstaller {
-		return new Uninstaller( $this->store, $this->files, $revoke ?? function () {} );
+		return new Uninstaller( $this->store, $this->files, $revoke ?? function () {}, $this->early, new VisitStore() );
 	}
 
 	public function test_uninstall_restores_only_unedited_files_and_deletes_data(): void {
@@ -228,5 +252,38 @@ class UninstallTest extends TestCase {
 		$this->assertArrayNotHasKey( 'genready_recent_reports', $this->options );
 		$this->assertArrayNotHasKey( 'genready_anonymous_scans', $this->options );
 		$this->assertArrayNotHasKey( 'genready_proof', $this->options );
+	}
+
+	/** @dataProvider broken_file */
+	public function test_uninstall_removes_the_file_the_table_the_event_and_the_options( bool $broken ): void {
+		$this->early->broken = $broken;
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- test double for $wpdb.
+		$GLOBALS['wpdb'] = new RecordingWpdb();
+		$this->options   = array(
+			Check::OPTION   => '1',
+			Check::PURPOSE  => array( 'CCBot' ),
+			Lists::OPTION   => array( 'date' => 'x' ),
+			'other_option'  => 'keep',
+		);
+		$this->uninstaller()->run();
+		$this->assertSame( 1, $this->early->removed );
+		$this->assertSame( array( array( Check::EVENT ) ), $this->calls['wp_unschedule_hook'] );
+		$this->assertSame( array( 'DROP TABLE IF EXISTS wp_genready_bot_visits' ), $GLOBALS['wpdb']->starting( 'DROP' ) );
+		$this->assertSame( array( 'other_option' => 'keep' ), $this->options );
+	}
+
+	// A weekly download that still runs reads this option before it writes, see Check::run_weekly().
+	public function test_the_switch_goes_before_everything_else(): void {
+		$this->options = array( Check::OPTION => '1', Lists::OPTION => array( 'date' => 'x' ) );
+		$seen          = null;
+		$this->uninstaller( function () use ( &$seen ) { $seen = $this->options; } )->run();
+		$this->assertSame( array( Lists::OPTION ), array_keys( $seen ), 'The revoke is a call to another server and can take seconds.' );
+	}
+
+	public function broken_file(): array {
+		return array(
+			'all works'              => array( false ),
+			'the file throws'        => array( true ),
+		);
 	}
 }

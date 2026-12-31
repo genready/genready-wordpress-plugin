@@ -8,6 +8,7 @@
 namespace GenReady\Admin;
 
 use GenReady\Api\ApiError;
+use GenReady\Bots\Report;
 use GenReady\Connection\TokenStore;
 use GenReady\Onboarding\AnonymousScans;
 use GenReady\Onboarding\PageUrl;
@@ -16,8 +17,8 @@ use GenReady\Verification\MetaTag;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers Settings → GenReady with the Overview and Account tabs (the fix
- * cards sit on the Overview, under the results),
+ * Registers Settings → GenReady with the Overview, AI bots and Account tabs
+ * (the fix cards sit on the Overview, under the results),
  * loads the script and style on that page only, and shows the one notice on
  * the Plugins screen.
  */
@@ -27,9 +28,9 @@ final class Page {
 	/** Hook suffix of the page. */
 	const HOOK = 'settings_page_genready';
 	/** The tabs, in order. The Account tab keeps the slug "connection". */
-	const TABS = array( 'overview', 'connection' );
+	const TABS = array( 'overview', 'bots', 'connection' );
 	/** Views that view() may render. */
-	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner' );
+	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner', 'bots', 'bots-off', 'bots-line', 'bots-rules', 'bots-groups' );
 	/** Scans a month of the free GenReady plan: its API credits (apiCallsPerMonth in the server's shared/plans.ts). */
 	const FREE_SCANS = 25;
 
@@ -57,6 +58,12 @@ final class Page {
 	 * @var AnonymousScans
 	 */
 	private $scans;
+	/**
+	 * Reads the data of the tab "AI bots". It reads the database and files, so only that tab calls it.
+	 *
+	 * @var callable(): array
+	 */
+	private $bots;
 	/**
 	 * The callback notice, read once per request. False until read.
 	 *
@@ -89,12 +96,16 @@ final class Page {
 	 * @param Reports        $reports Report and account data.
 	 * @param FixCards       $cards   Fix cards.
 	 * @param AnonymousScans $scans   Scans made without an account.
+	 * @param callable|null  $bots    Returns Report::data(), for the tests.
 	 */
-	public function __construct( TokenStore $store, Reports $reports, FixCards $cards, AnonymousScans $scans ) {
+	public function __construct( TokenStore $store, Reports $reports, FixCards $cards, AnonymousScans $scans, ?callable $bots = null ) {
 		$this->store   = $store;
 		$this->reports = $reports;
 		$this->cards   = $cards;
 		$this->scans   = $scans;
+		$this->bots    = $bots ?? static function (): array {
+			return Report::create()->data( time() );
+		};
 	}
 
 	/**
@@ -178,6 +189,10 @@ final class Page {
 			wp_enqueue_script( 'genready-onboarding', plugins_url( 'assets/onboarding.js', GENREADY_FILE ), array( 'genready-admin', 'wp-api-fetch', 'wp-i18n' ), self::asset_version( 'assets/onboarding.js' ), true );
 			wp_set_script_translations( 'genready-onboarding', 'genready' );
 		}
+		if ( 'bots' === $this->tab() ) {
+			wp_enqueue_script( 'genready-bots', plugins_url( 'assets/bots.js', GENREADY_FILE ), array( 'genready-admin', 'wp-i18n' ), self::asset_version( 'assets/bots.js' ), true );
+			wp_set_script_translations( 'genready-bots', 'genready' );
+		}
 	}
 
 	/**
@@ -225,6 +240,7 @@ final class Page {
 		echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__( 'GenReady sections', 'genready' ) . '">';
 		$labels = array(
 			'overview'   => __( 'Overview', 'genready' ),
+			'bots'       => __( 'AI bots', 'genready' ),
 			'connection' => __( 'Account', 'genready' ),
 		);
 		foreach ( self::TABS as $name ) {
@@ -291,6 +307,12 @@ final class Page {
 	 * @param bool   $connected Whether the site is connected.
 	 */
 	private function view_data( string $tab, bool $connected ): array {
+		if ( 'bots' === $tab ) {
+			return array(
+				'data' => ( $this->bots )(),
+				'now'  => time(),
+			);
+		}
 		$name = $this->view_name( $tab, $connected );
 		if ( 'overview' === $name && $connected ) {
 			$state = $this->state(); // Before the list: reading the report keeps its score in the list.

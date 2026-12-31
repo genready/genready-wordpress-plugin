@@ -2,9 +2,9 @@
 Contributors: genready
 Tags: ai readiness, agent readiness, ai search, ai crawlers, structured data
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.3
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,23 +16,31 @@ Free AI readiness score from an outside scan: see the text AI crawlers read, and
 
 The scan runs on GenReady's servers and loads your page from the internet, as an AI crawler does. It can find problems that a check inside WordPress can miss, such as a firewall that blocks AI crawlers.
 
-The plugin shows the result inside WordPress:
-
-* Your AI readiness score.
-* "How AI sees this page": a screenshot next to the text that AI crawlers read.
-* What to fix, and why.
+The plugin shows the result inside WordPress.
 
 = Free, no account needed =
 
 * The score of any public page on your site, with the Content, Crawlability and Agents scores.
 * "How AI sees this page": a screenshot next to the text AI crawlers read.
-* A list of findings that tells you what to fix.
+* A list of findings that tells you what to fix, and why.
 * 3 scans a day for each site.
 
 = Free with a GenReady account =
 
 * One click in the plugin makes the account and saves your site and your results.
 * 25 scans a month of any page, 1 API credit each.
+
+= Which AI bots does your site refuse? =
+
+A security plugin or a rule on your server can refuse ChatGPT, Claude or Google without telling you. The "AI bots" tab shows which bots your site refuses and what you can change. When the plugin can tell, it also names what refuses them. This is free and works without an account.
+
+The check is off until an administrator turns it on. It then counts the visits of 17 known AI and search bots on your own site.
+
+It has limits:
+
+* It does not work on a multisite network.
+* A page cache can answer a visit before WordPress starts. The check does not count that visit.
+* A refusal by your host or by Cloudflare never reaches WordPress, so the check cannot see it.
 
 = With GenReady Pro and Agency =
 
@@ -53,7 +61,7 @@ One GenReady account covers all your client sites. The Agency plan includes 10 s
 
 = The verification tag =
 
-One change happens without Apply: the plugin adds a verification meta tag to your home page. GenReady uses the tag to confirm that the site is yours. Visitors do not see it.
+One change to your pages happens without Apply: the plugin adds a verification meta tag to your home page. GenReady uses the tag to confirm that the site is yours. Visitors do not see it.
 
 The plugin adds the tag when you create an account, connect, or click "Verify now" or "Add the verification tag".
 
@@ -65,7 +73,7 @@ The plugin adds the tag when you create an account, connect, or click "Verify no
 
 This plugin uses the GenReady service at [genready.ai](https://genready.ai/). GenReady scans your pages and generates the fixes. The plugin needs this service to work.
 
-The plugin sends nothing until an administrator clicks a button on the GenReady page. After that, it contacts GenReady only when an administrator opens or uses the GenReady page, or deletes the plugin. It never sends data about your visitors. It adds no JavaScript, no cookies and no requests to GenReady to your public pages.
+The plugin sends nothing until an administrator clicks a button on the GenReady page. After that, it contacts GenReady when an administrator opens or uses the GenReady page, or deletes the plugin. While the "AI bots" check is on, it also downloads public address lists from GenReady, about once a week. It never sends data about your visitors. It adds no JavaScript, no cookies and no requests to GenReady to your public pages.
 
 The lists below show what the plugin sends, and when.
 
@@ -76,13 +84,24 @@ The lists below show what the plugin sends, and when.
 * **"Connect to GenReady", and every request after you connect**: your site address, and for a scan the address of the page. The plugin version and the WordPress version go in the User-Agent header.
 * **The Connect click, with "Send my admin email to fill in the sign-in form" ticked**: your admin email address. The plugin sends it only in this case. GenReady uses it to fill in the sign-in form.
 * **"Use an API key"**: the API key you paste, when you use it instead of Connect.
+* **"How AI sees this page"**: when the GenReady page shows a screenshot, your browser loads the image from GenReady, so GenReady receives your IP address.
 
 = Fix previews and checks =
 
 * **Preview the robots.txt fix**: the text of your current robots.txt.
 * **Preview the llms.txt fix**: the text of your current llms.txt, your site title and tagline, and the titles, addresses and types of your public pages and posts.
-* **Preview the JSON-LD fix for a post or page**: the title, the author display name, the dates and the type of that post or page, and the ID of your GenReady report. For the home page, the plugin sends your site title.
+* **Preview the JSON-LD fix for a post or page**: the title, the author display name and the dates of that post or page, and the ID of your GenReady report. For the home page, the plugin sends your site title.
 * **"Check the live file"**: the path and a hash of a file you applied. GenReady then fetches that public file from your site.
+
+= The "AI bots" check =
+
+This check is off until an administrator turns it on. An update of the plugin never turns it on.
+
+* **What it does on your site**: it counts the visits of known AI and search bots. To confirm that a bot is real, it compares the IP address with public lists, in memory. It does not store the IP address.
+* **What it stores**: for each day, the bot, if it was confirmed, the answer it got, the plugin that refused it, the number of visits and the time of the last one. For a confirmed AI bot it also stores the page, without the text after the "?". For Google and Bing it stores no page. The counts are in one table in your WordPress database. The plugin deletes counts that are older than 30 days at the first bot visit of each day, or when you open the tab. "Turn off" deletes all counts.
+* **The file it adds**: `0-genready-bots.php` in `wp-content/mu-plugins`. With this file, the check starts before your other plugins. The file goes away when you turn off the check, deactivate the plugin or delete it. If WordPress cannot delete the file, it stays and does nothing. If WordPress cannot write the file, the check works without it, but it can miss refusals.
+* **Logs it reads**: when an administrator opens the tab, the plugin can read the logs of Wordfence and All-In-One Security (AIOS) in your database, also while the check is off. It compares the IP addresses in them with the public lists. It stores nothing from these logs.
+* **What it downloads from GenReady**: the public address lists of the bots, soon after "Turn on", after an activation while the check is on, after an update of the plugin, and then once a week. The plugin keeps the newest lists in your database. GenReady receives the IP address of your server and the plugin version. It does not receive your site address, your counts or any data about your visitors.
 
 = Requests from GenReady to your site =
 
@@ -136,17 +155,23 @@ Click "Connect to GenReady" instead. If a security plugin blocks the REST API, C
 
 No. GenReady checks every robots.txt change with two parsers. It refuses the change when it alters access for a crawler that is not an AI crawler.
 
+= Which security plugins does the "AI bots" check know? =
+
+We tested it with Wordfence, All-In-One Security (AIOS) and Kadence Security. For these three, the tab shows which setting to change. For other plugins it shows general steps, and the name of the plugin when it can tell.
+
 = What happens if I deactivate the plugin? =
 
-Nothing is deleted.
+Your settings, results and bot counts stay.
 
 * Fixes that the plugin serves stop.
 * The verification tag stops too, so the site loses its verified status at the next weekly check.
 * A robots.txt or llms.txt file that the plugin wrote to your site root stays. The file holds your own rules plus the AI rules that GenReady checked. Delete the plugin to restore your original files.
+* The "AI bots" check stops. The plugin removes its file from `mu-plugins` and ends the weekly download. If the check was on, it starts again when you activate the plugin.
 
 = What happens if I delete the plugin? =
 
 * The plugin removes its options, post meta and transients.
+* It removes the table with the bot counts and its file in `mu-plugins`. An empty `mu-plugins` folder can stay.
 * It restores your original robots.txt or llms.txt only when nobody edited the file after the plugin wrote it. If you edited the file, the plugin leaves it as it is.
 * If you connected with OAuth, it also revokes the connection at GenReady.
 
@@ -173,10 +198,10 @@ The plugin includes Parsedown 1.8.0 (MIT license) to format text.
 
 == Changelog ==
 
+= 1.3.0 =
+* New "AI bots" tab: see which AI and search bots your site refuses, what refuses them, and what you can change.
+* The check is off until you turn it on. While it is on, the plugin keeps daily counts in your database, adds one file to `mu-plugins`, and downloads public address lists from GenReady once a week.
+* Tested with WordPress 7.2.
+
 = 1.2.3 =
 * Readme: links to GenReady, shorter sections and a new FAQ entry about local and staging sites.
-
-= 1.2.2 =
-* The plugin explains the verification tag before you sign up or connect. The Account tab can add it back.
-* After you connect, the Overview scans any page. Recent scans show each score.
-* Screenshots for the WordPress.org plugin directory.

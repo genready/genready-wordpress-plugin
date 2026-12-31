@@ -1,26 +1,39 @@
 import { test, expect } from '@playwright/test';
-import { account, card, connectWithKey, helper, login, openGenReady } from '../lib/helpers';
+import { HAS_SERVER, account, card, connectWithKey, helper, login, openGenReady, turnBotsOn, visitAs } from '../lib/helpers';
 
 const ORIGINAL = '# Written by hand before GenReady\nUser-agent: *\nDisallow: /private/\n';
 
 // The plugin runs from a copy (blueprints/uninstall.json), because deleting it removes its folder.
-test('delete the plugin on the Plugins screen: options gone, robots.txt restored', async ({ page }) => {
+test('delete the plugin on the Plugins screen: options, bot counts and must-use file gone, robots.txt restored', async ({ page }) => {
 	await login(page);
-	await connectWithKey(page, account('pro').apiKey);
-	await openGenReady(page, 'fixes');
-	const robots = card(page, 'robots');
-	await robots.button('preview').click();
-	await expect(robots.button('apply')).toBeVisible();
-	await robots.button('apply').click();
-	await expect(robots.state).toHaveText('Applied');
+	if (HAS_SERVER) {
+		await connectWithKey(page, account('pro').apiKey);
+		await openGenReady(page, 'fixes');
+		const robots = card(page, 'robots');
+		await robots.button('preview').click();
+		await expect(robots.button('apply')).toBeVisible();
+		await robots.button('apply').click();
+		await expect(robots.state).toHaveText('Applied');
+	}
 
 	const tools = await helper(page);
+	// The check for refused bots: a file, a table with a count, options and a weekly event.
+	await turnBotsOn(page);
+	expect((await visitAs('Googlebot')).status).toBe(200);
+	await tools.setOption('genready_bots_on_purpose', ['Googlebot']);
+	await tools.setOption('genready_bot_lists', { format: 1 });
+	const bots = await tools.bots();
+	expect(bots).toMatchObject({ file: true, table: true, event: true });
+	expect(bots.rows).toHaveLength(1);
+	expect(await tools.options('genready')).toEqual(expect.arrayContaining(['genready_bot_lists', 'genready_bots_on', 'genready_bots_on_purpose', 'genready_settings']));
 	// The onboarding options and the pause transient go too (spec 9.3).
 	await tools.storeScan('11111111-1111-4111-8111-111111111111', 'http://127.0.0.1:9411/', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ');
 	await tools.setOption('genready_proof', { id: 'a'.repeat(32), secret: 'b'.repeat(64), created: 1 });
 	await tools.setOption('_transient_genready_anon_off', 1);
-	expect(await tools.readFile('robots.txt')).toContain('Content-Signal:');
-	expect(await tools.options('genready')).toEqual(expect.arrayContaining(['genready_connection', 'genready_fix_robots', 'genready_settings']));
+	if (HAS_SERVER) {
+		expect(await tools.readFile('robots.txt')).toContain('Content-Signal:');
+		expect(await tools.options('genready')).toEqual(expect.arrayContaining(['genready_connection', 'genready_fix_robots']));
+	}
 
 	// Deactivate, then delete.
 	await page.goto('/wp-admin/plugins.php');
@@ -42,6 +55,7 @@ test('delete the plugin on the Plugins screen: options gone, robots.txt restored
 	expect(await after.options('genready')).toEqual([]);
 	expect(await after.options('_transient_genready')).toEqual([]);
 	expect(await after.options('_transient_timeout_genready')).toEqual([]);
+	expect(await after.bots()).toEqual({ file: false, table: false, columns: [], rows: [], event: false });
 	expect(await after.readFile('robots.txt')).toBe(ORIGINAL);
 	expect(await (await page.request.get('/robots.txt')).text()).toBe(ORIGINAL);
 });

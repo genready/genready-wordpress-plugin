@@ -1,0 +1,51 @@
+wordfence-inside	wordfence	gate	Wordfence refuses inside WordPress: right count and name
+wordfence-log	wordfence-early	gate	Wordfence refuses before WordPress: right count, name and reason from its log
+aios-inside	aios	gate	All In One Security refuses inside WordPress: right count, name and rule
+aios-old	old	gate	The same with WordPress 6.5, PHP 7.4 and PHP-FPM
+aios-log	aios	gate	All In One Security refuses before WordPress: right company and rule from its log
+aios-cloudflare-inside	aios	gate	Behind Cloudflare, All In One Security refuses the real Googlebot inside WordPress: the tab counts it and gives the right setting
+aios-cloudflare-early	aios	gate	The same before WordPress: the tab blames no bot, names the rule and gives the right setting
+aios-cloudflare-fixed	aios	gate	After the steps of the tab the real Googlebot comes in, a false one does not, and the tab shows no refused bot
+aios-cloudflare-rule	aios	gate	After the steps, a refusal by another rule gets the right bot and rule from the log
+kadence-lockout	kadence	gate	Kadence Security locks an address out: right count and name
+kadence-htaccess	kadence	gate	The rule of Kadence Security in .htaccess is found, with its line and owner
+htaccess-or	wordfence	gate	How to fix, 3 conditions joined with OR: only the chosen bot comes in, and its warning goes away
+htaccess-stray-or	wordfence	gate	An OR in the last condition too: the step takes it out, visitors and the chosen bot come in
+htaccess-deny	wordfence	gate	How to fix, SetEnvIfNoCase with "Deny from env": only the chosen bot comes in, and its warning goes away
+htaccess-require	wordfence	gate	How to fix, SetEnvIfNoCase with "Require not env": only the chosen bot comes in, and its warning goes away
+speed	speed	gate	The check costs a normal visitor less than 1 ms (upper end of the 95% interval)
+no-address	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	gate	No address of a visitor in our table, options, texts and the PHP log
+no-address	extra	check	No address of a visitor in our table, options, texts and the PHP log
+no-warning	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	gate	No warning from our plugin in the logs of PHP and Apache. The recorder hides its own ones, see recorder-quiet
+no-warning	extra	check	No warning from our plugin in the logs of PHP and Apache
+recorder-quiet	site site-mariadb site-fpm aios wordfence wordfence-early kadence old extra	check	No hidden warning inside the recorder. start.php catches them, so no visitor and no log sees them
+no-folder	site site-mariadb site-fpm old	gate	The plugin folder is gone and our must-use file stays: the site answers 200
+uninstall	site site-mariadb site-fpm aios wordfence kadence old	gate	After the removal of the plugin nothing is left
+complete	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	gate	No site stopped early, so each check ran on each site
+complete	extra	check	No site stopped early
+turn-on	site site-mariadb site-fpm old	check	Turn on: file, table, option and event are there, and the tab says that no visit came yet
+count	site site-mariadb site-fpm old	check	Confirmed visits are counted, the same name from another address is not
+turn-off	site site-mariadb site-fpm	check	Turn off: file, table, option and event are gone
+no-alter	site site-mariadb site-fpm	check	The table is made a second time without ALTER TABLE
+two-visits	site site-mariadb site-fpm	check	2 visits at the same time count twice
+fifty-visits	site site-mariadb site-fpm	check	50 visits at the same time: no lost count and no error
+half-file	site site-mariadb site-fpm	check	Half a file, as during an update: the site works
+lists	site site-mariadb site-fpm	check	The weekly event downloads the address lists from genready.ai
+read-only	site site-mariadb site-fpm	check	Read-only folder mu-plugins: the check works and the tab says what is missing
+no-create	site site-mariadb site-fpm	check	A database user without CREATE: the check stays off and says why
+low-memory	site site-mariadb site-fpm	check	40 MB of memory: the tab says that counts can be missing
+biggest-lists	old	check	The biggest lists on PHP 7.4 with 13 MB of free memory
+aios-must-use	aios	check	All In One Security in its must-use mode: right count, name and rule
+aios-switch	aios	check	All In One Security goes from inside to before WordPress: no refusal counts twice
+aios-maintenance	aios	check	Its maintenance mode does not hide the refusals of its firewall
+aios-login	aios	check	A refusal at the login page is in the log of All In One Security and gives no line
+aios-many	aios	check	The tab with 5,000 rows in the log of All In One Security
+wordfence-learning	wordfence-early	check	Wordfence in learning mode: the tab says that refusals are missing
+wordfence-once	wordfence-early	check	A refusal in the log of Wordfence and in our table counts once
+wordfence-many	wordfence-early	check	The tab with 5,000 rows in the log of Wordfence
+names-all-in-one-wp-security-and-firewall	aios	check	"How to fix" names what this version of All In One Security shows
+names-wordfence	wordfence-early	check	"How to fix" names what this version of Wordfence shows
+names-better-wp-security	kadence	check	"How to fix" names what this version of Kadence Security shows
+rsssl	extra	check	Really Simple Security: a site without refusals
+jetpack-inside	extra	check	Jetpack refuses inside WordPress: right count and name
+jetpack-early	extra	check	Jetpack refuses before WordPress: right count and name

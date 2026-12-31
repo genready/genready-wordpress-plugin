@@ -1,0 +1,134 @@
+# Tests of the check for refused bots (src/Bots/).
+#
+# browser: the tab in WordPress Playground, with the specs in e2e/. No GenReady server, so the parts that need a
+#          connected site are left out (GENREADY_E2E_SERVER=0). e2e/run-all.sh runs them all.
+# sites:   real sites with Apache, MySQL and security plugins, see tests/integration/run.sh and checks.tsv there.
+# summary: one table. It is red when a "gate" failed or gave no result. Other checks are shown and stop nothing.
+#
+# The tests use the release zip, not the source folder. No job has a secret.
+name: Bots integration
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: &paths
+      - src/Bots/**
+      - src/Admin/Bots*
+      - src/Admin/views/bots*
+      - assets/bots.js
+      - data/bot-lists.json
+      - genready.php
+      - uninstall.php
+      - e2e/**
+      - tests/integration/**
+      - .github/workflows/bots-integration.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bots-integration-${{ github.head_ref || github.ref_name }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    # A push to a branch of this repository starts the tests already. So a pull request starts them only from a fork.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: browser (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: bots, blueprint: bots, spec: bots, php: '8.3', mount: /e2e-src/genready }
+          - { name: 'bots, PHP 7.4', blueprint: bots, spec: bots, php: '7.4', mount: /e2e-src/genready }
+          - { name: uninstall, blueprint: uninstall, spec: uninstall, php: '8.3', mount: /e2e-src/genready }
+          - { name: no-frontend-tracking, blueprint: base, spec: no-frontend-tracking, php: '8.3' }
+          - { name: multisite, blueprint: multisite, spec: multisite, php: '8.3', multisite: '1', url: 'http://127.0.0.1' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash bin/build-zip.sh "$RUNNER_TEMP/dist"
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: e2e
+      # Everybody can read this log. The mask leaves only published bot addresses and documentation addresses.
+      - run: bash e2e/run.sh "e2e/blueprints/$BLUEPRINT.json" "specs/$SPEC.spec.ts" 2>&1 | php tests/integration/check.php clean
+        shell: bash
+        env:
+          BLUEPRINT: ${{ matrix.blueprint }}
+          SPEC: ${{ matrix.spec }}
+          GENREADY_E2E_SERVER: '0'
+          GENREADY_E2E_PHP: ${{ matrix.php }}
+          GENREADY_E2E_PLUGIN_DIR: ${{ runner.temp }}/dist/genready
+          GENREADY_E2E_MOUNT_AT: ${{ matrix.mount }}
+          GENREADY_E2E_MULTISITE: ${{ matrix.multisite }}
+          GENREADY_E2E_SITE_URL: ${{ matrix.url }}
+      - name: The end of the Playground log
+        if: failure()
+        run: tail -n 60 e2e/test-results/playground-*.log | php tests/integration/check.php clean
+
+  sites:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: site (${{ matrix.job }})
+    runs-on: ${{ matrix.job == 'old' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [site, site-mariadb, site-fpm, old, aios, wordfence, wordfence-early, kadence, speed, extra]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        if: matrix.job == 'old'
+        with:
+          php-version: '7.4'
+          extensions: mysqli, curl, dom, xml, mbstring, zip, gd, intl, opcache
+          coverage: none
+      - run: bash bin/build-zip.sh "$RUNNER_TEMP/dist"
+      - id: tests
+        run: bash tests/integration/run.sh "$JOB" "$RUNNER_TEMP"/dist/genready-*.zip
+        env:
+          JOB: ${{ matrix.job }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # The repository is public. Without the mask the results can have the address of the runner.
+        if: always() && steps.tests.outputs.masked == 'yes'
+        with:
+          name: results-${{ matrix.job }}
+          path: results/${{ matrix.job }}
+          if-no-files-found: error
+          retention-days: 14
+
+  summary:
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+    needs: [browser, sites]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: results-*
+          path: downloaded
+      - name: Table of all checks
+        env:
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          mkdir -p results
+          for folder in downloaded/results-*; do
+            [ -d "$folder" ] && mv "$folder" "results/${folder#downloaded/results-}"
+          done
+          state=0
+          php tests/integration/check.php summary results > table.md || state=1
+          [ "$BROWSER" = success ] || state=1
+          { echo "Browser specs: **$BROWSER**"; echo; cat table.md; echo; echo '### Versions'; echo; cat results/*/versions.txt | sort -u | sed 's/^/- /'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $state

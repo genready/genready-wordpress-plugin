@@ -1,0 +1,59 @@
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	PHP rules
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Internet bot settings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block fake Googlebots
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	URL security
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Deny bad query strings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	String filtering
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Enable advanced character string filter
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	nG firewall rules
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Show advanced options
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block request strings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block query strings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block referrers
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Block request methods
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=php-rules	Save PHP firewall settings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=block-and-allow-lists	Block & allow lists
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=block-and-allow-lists	Enter IP addresses
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=block-and-allow-lists	Enter user agents
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_firewall&tab=block-and-allow-lists	Save settings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Dashboard
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Audit logs
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Locked IP addresses
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Permanent block list
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Unlock
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec	Unblock
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_tools&tab=visitor-lockout	Tools
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_tools&tab=visitor-lockout	Visitor lockout
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_tools&tab=visitor-lockout	Enable maintenance mode
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_settings&tab=advanced-settings	Advanced settings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_settings&tab=advanced-settings	IP address detection settings
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_settings&tab=advanced-settings	HTTP_CF_CONNECTING_IP
+all-in-one-wp-security-and-firewall	admin.php?page=aiowpsec_settings&tab=advanced-settings	Save settings
+wordfence	admin.php?page=WordfenceWAF	Blocking
+wordfence	admin.php?page=WordfenceWAF	All Firewall Options
+wordfence	admin.php?page=WordfenceWAF	Current blocks
+wordfence	admin.php?page=WordfenceWAF	Advanced Block
+wordfence	admin.php?page=WordfenceWAF	Unblock
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	Rate Limiting
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	How should we treat Google's crawlers
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	Verified Google crawlers will not be rate-limited
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	If anyone's requests exceed
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	If a crawler's page views exceed
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	If a crawler's pages not found (404s) exceed
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	If a human's page views exceed
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	If a human's pages not found (404s) exceed
+wordfence	admin.php?page=WordfenceWAF&subpage=waf_options	Save Changes
+wordfence	admin.php?page=WordfenceTools&subpage=livetraffic	Live Traffic
+wordfence	admin.php?page=WordfenceTools&subpage=livetraffic	Add Param to Firewall Allowlist
+wordfence	admin.php?page=WordfenceOptions	All Options
+wordfence	admin.php?page=WordfenceOptions	How does Wordfence get IPs
+wordfence	admin.php?page=WordfenceOptions	Use the Cloudflare
+better-wp-security	admin.php?page=itsec-firewall	Logs
+better-wp-security	admin.php?page=itsec-firewall	IP Management
+better-wp-security	admin.php?page=itsec-firewall	Active Lockouts
+better-wp-security	admin.php?page=itsec-firewall	Release Lockout
+better-wp-security	admin.php?page=itsec-firewall	Banned IPs
+better-wp-security	admin.php?page=itsec-firewall	Configure
+better-wp-security	admin.php?page=itsec-firewall	Ban Users
+better-wp-security	admin.php?page=itsec-firewall	Ban User Agents
+better-wp-security	admin.php?page=itsec-firewall	Default Ban List

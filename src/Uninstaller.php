@@ -9,6 +9,10 @@ namespace GenReady;
 
 use GenReady\Admin\RecentReports;
 use GenReady\Api\Client;
+use GenReady\Bots\Check;
+use GenReady\Bots\EarlyFile;
+use GenReady\Bots\Lists;
+use GenReady\Bots\VisitStore;
 use GenReady\Connection\OAuth;
 use GenReady\Connection\TokenStore;
 use GenReady\Fixes\FileWriter;
@@ -19,10 +23,10 @@ use GenReady\Onboarding\Proof;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Runs from uninstall.php. Deactivating the plugin changes nothing; only
- * deleting it ends the connection, restores the files GenReady wrote and
- * removes the stored data. It makes one network call at most per site: the
- * OAuth revoke, which fails safe.
+ * Runs from uninstall.php. Deactivating the plugin removes only the must-use
+ * file and the weekly event of the bot check (see Bots\Check). Deleting it ends
+ * the connection, restores the files GenReady wrote and removes the stored data.
+ * It makes one network call at most per site: the OAuth revoke, which fails safe.
  */
 class Uninstaller {
 	/** Fix kinds that can own a file in the site root, mapped to the file name. */
@@ -31,7 +35,7 @@ class Uninstaller {
 		'llms'   => 'llms.txt',
 	);
 	/** Options the plugin stores in each site. 'genready_fixes' is the name used before release. */
-	const OPTIONS = array( 'genready_connection', 'genready_fix_robots', 'genready_fix_llms', 'genready_fix_jsonld_home', 'genready_fixes', 'genready_meta', 'genready_settings', 'genready_oauth_pending', AnonymousScans::OPTION, Proof::OPTION, RecentReports::OPTION );
+	const OPTIONS = array( 'genready_connection', 'genready_fix_robots', 'genready_fix_llms', 'genready_fix_jsonld_home', 'genready_fixes', 'genready_meta', 'genready_settings', 'genready_oauth_pending', AnonymousScans::OPTION, Proof::OPTION, RecentReports::OPTION, Check::OPTION, Check::PURPOSE, Lists::OPTION );
 	/** Transients with a fixed name. Per-user ones are removed by prefix. */
 	const TRANSIENTS = array( 'genready_report_cache', 'genready_account_cache' );
 	/** Post meta key of the per-post JSON-LD record. */
@@ -57,18 +61,34 @@ class Uninstaller {
 	 * @var callable
 	 */
 	private $revoke;
+	/**
+	 * The must-use file of the bot check.
+	 *
+	 * @var EarlyFile
+	 */
+	private $early_file;
+	/**
+	 * Table of the bot check.
+	 *
+	 * @var VisitStore
+	 */
+	private $visits;
 
 	/**
 	 * Build the uninstaller.
 	 *
-	 * @param FixStore   $fixes  Fix storage.
-	 * @param FileWriter $files  Files in the site root.
-	 * @param callable   $revoke Ends the connection. It may throw.
+	 * @param FixStore   $fixes      Fix storage.
+	 * @param FileWriter $files      Files in the site root.
+	 * @param callable   $revoke     Ends the connection. It may throw.
+	 * @param EarlyFile  $early_file The must-use file of the bot check.
+	 * @param VisitStore $visits     Table of the bot check.
 	 */
-	public function __construct( FixStore $fixes, FileWriter $files, callable $revoke ) {
-		$this->fixes  = $fixes;
-		$this->files  = $files;
-		$this->revoke = $revoke;
+	public function __construct( FixStore $fixes, FileWriter $files, callable $revoke, EarlyFile $early_file, VisitStore $visits ) {
+		$this->fixes      = $fixes;
+		$this->files      = $files;
+		$this->revoke     = $revoke;
+		$this->early_file = $early_file;
+		$this->visits     = $visits;
 	}
 
 	/**
@@ -89,7 +109,9 @@ class Uninstaller {
 			new FileWriter(),
 			static function () use ( $oauth ): void {
 				$oauth->revoke();
-			}
+			},
+			EarlyFile::create(),
+			new VisitStore()
 		);
 	}
 
@@ -124,6 +146,8 @@ class Uninstaller {
 	 * Clean up the current site.
 	 */
 	private function run_site(): void {
+		// First: a weekly event that still runs reads this option, and then writes nothing more. The revoke can take seconds.
+		delete_option( Check::OPTION );
 		try {
 			call_user_func( $this->revoke );
 		} catch ( \Throwable $e ) {
@@ -134,6 +158,7 @@ class Uninstaller {
 		} catch ( \Throwable $e ) {
 			unset( $e );
 		}
+		$this->remove_bot_check();
 		foreach ( self::OPTIONS as $option ) {
 			delete_option( $option );
 		}
@@ -143,6 +168,28 @@ class Uninstaller {
 			delete_transient( $transient );
 		}
 		$this->delete_prefixed_transients();
+	}
+
+	/**
+	 * Remove the must-use file, the weekly event and the table of the bot check.
+	 * One that fails does not stop the others.
+	 */
+	private function remove_bot_check(): void {
+		try {
+			$this->early_file->remove();
+		} catch ( \Throwable $e ) {
+			unset( $e );
+		}
+		try {
+			wp_unschedule_hook( Check::EVENT );
+		} catch ( \Throwable $e ) {
+			unset( $e );
+		}
+		try {
+			$this->visits->drop();
+		} catch ( \Throwable $e ) {
+			unset( $e );
+		}
 	}
 
 	/**
