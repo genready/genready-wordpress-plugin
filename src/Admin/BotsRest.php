@@ -11,14 +11,20 @@ use GenReady\Bots\Catalog;
 use GenReady\Bots\Check;
 use GenReady\Bots\EarlyFile;
 use GenReady\Bots\Tally;
+use GenReady\Bots\Texts;
+use GenReady\Bots\VisitList;
+use GenReady\Bots\VisitStore;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Turn the check on and off, and keep which refusals the owner wants. The rules of Rest apply here too:
+ * Turn the check on and off, keep which refusals the owner wants, and give the pages of a bot. The rules of Rest apply here too:
  * manage_options, the nonce of wp.apiFetch, and never the status 401 or 403.
  */
 final class BotsRest {
+	/** How many pages of a bot the tab shows. */
+	const PAGES = 20;
+
 	/**
 	 * The switch.
 	 *
@@ -31,16 +37,24 @@ final class BotsRest {
 	 * @var EarlyFile
 	 */
 	private $file;
+	/**
+	 * The counts.
+	 *
+	 * @var VisitStore
+	 */
+	private $store;
 
 	/**
 	 * Set the parts.
 	 *
-	 * @param Check     $check The switch.
-	 * @param EarlyFile $file  The must-use file.
+	 * @param Check      $check The switch.
+	 * @param EarlyFile  $file  The must-use file.
+	 * @param VisitStore $store The counts.
 	 */
-	public function __construct( Check $check, EarlyFile $file ) {
+	public function __construct( Check $check, EarlyFile $file, VisitStore $store ) {
 		$this->check = $check;
 		$this->file  = $file;
+		$this->store = $store;
 	}
 
 	/**
@@ -62,6 +76,17 @@ final class BotsRest {
 					'required' => true,
 				),
 			)
+		);
+		$this->route(
+			'/bots/pages',
+			'pages',
+			array(
+				'bot' => array(
+					'type'     => 'string',
+					'required' => true,
+				),
+			),
+			'GET'
 		);
 	}
 
@@ -132,6 +157,41 @@ final class BotsRest {
 	}
 
 	/**
+	 * GET /bots/pages. The newest pages of one bot in the time of the list of visitors.
+	 *
+	 * @param \WP_REST_Request $request The request: bot (id in the catalog).
+	 * @return array|\WP_Error Plain text: pages (each: page, last, seen and answer, '' when the bot got the page) and note.
+	 */
+	public function pages( $request ) {
+		if ( ! Check::available() ) {
+			return self::multisite();
+		}
+		$bot = $request->get_param( 'bot' );
+		if ( ! is_string( $bot ) || 'engines' === ( Catalog::BOTS[ $bot ]['group'] ?? 'engines' ) ) {
+			return self::error( __( 'GenReady does not know this bot. Load the page again.', 'genready' ) );
+		}
+		$now   = time();
+		$found = $this->store->pages( $bot, gmdate( 'Y-m-d', VisitList::start( $now ) ), self::PAGES );
+		if ( null === $found ) {
+			return self::error( __( 'We could not read the pages of this bot. Try again.', 'genready' ) );
+		}
+		$pages = array();
+		foreach ( $found['pages'] as $page ) {
+			$pages[] = array(
+				'page'   => $page['path'],
+				'last'   => Texts::last_visit( $page['last_at'], $now ),
+				'seen'   => Texts::visits_seen( $page['visits'] ),
+				'answer' => Texts::answer( $page['outcome'], $page['status'] ),
+			);
+		}
+		return array(
+			'pages' => $pages,
+			/* translators: %s: a number. */
+			'note'  => $found['without_page'] > 0 ? sprintf( _n( '%s more visit: we did not store the page.', '%s more visits: we did not store the page.', $found['without_page'], 'genready' ), number_format_i18n( $found['without_page'] ) ) : '',
+		);
+	}
+
+	/**
 	 * Whether a line can have this key: a bot id or "list:" and the ids for Tally::bots_of(), each also with ":later".
 	 *
 	 * @param mixed $key Value from a request or from the option.
@@ -153,13 +213,14 @@ final class BotsRest {
 	 * @param string $path     Route path.
 	 * @param string $callback Method of this class.
 	 * @param array  $args     Arguments.
+	 * @param string $method   HTTP method.
 	 */
-	private function route( string $path, string $callback, array $args = array() ): void {
+	private function route( string $path, string $callback, array $args = array(), string $method = 'POST' ): void {
 		register_rest_route(
 			Rest::NS,
 			$path,
 			array(
-				'methods'             => 'POST',
+				'methods'             => $method,
 				'callback'            => array( $this, $callback ),
 				'permission_callback' => array( Rest::class, 'permission' ),
 				'args'                => $args,

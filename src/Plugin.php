@@ -153,7 +153,7 @@ final class Plugin {
 		add_action(
 			'rest_api_init',
 			static function () {
-				( new BotsRest( Check::create(), EarlyFile::create() ) )->register();
+				( new BotsRest( Check::create(), EarlyFile::create(), new VisitStore() ) )->register();
 			}
 		);
 		( new Page( $this->store, $reports, $cards, $this->scans ) )->register();

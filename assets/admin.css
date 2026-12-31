@@ -744,6 +744,21 @@
 	grid-column: 1 / -1;
 }
 
+.genready-admin .genready-bots__page-list {
+	margin: 8px 0;
+}
+
+.genready-bots__page-list li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+	margin: 0 0 8px;
+}
+
+.genready-bots__page-list code {
+	max-width: 100%;
+}
+
 .genready-bots__confirm {
 	background: #fff;
 	border: 1px solid var(--genready-border);

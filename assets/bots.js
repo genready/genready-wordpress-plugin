@@ -1,5 +1,5 @@
 /**
- * The tab "AI bots": turn the check on and off, and "I block this on purpose".
+ * The tab "AI bots": turn the check on and off, "I block this on purpose", and the pages of a bot.
  *
  * admin.js loads first and shares its helpers as window.genreadyAdmin.ui. After an action the page loads
  * again, because PHP writes the whole tab. The message of the action waits in sessionStorage and gets the
@@ -108,6 +108,54 @@
 			}, buttons );
 		}
 	} );
+
+	/**
+	 * Show the pages of a bot, or a sentence when there is none. A page address comes from a stranger, so it is
+	 * text and never a link.
+	 *
+	 * @param {HTMLElement} box    Where the pages go.
+	 * @param {Object}      answer Answer of GET /bots/pages.
+	 */
+	function showPages( box, answer ) {
+		var pages = answer && Array.isArray( answer.pages ) ? answer.pages : [];
+		var list = ui.make( 'ul', 'genready-bots__page-list' );
+		pages.forEach( function ( page ) {
+			var item = ui.make( 'li' );
+			item.appendChild( ui.make( 'code', null, page.page ) );
+			[ page.last, page.seen, page.answer ].forEach( function ( text ) {
+				if ( text ) {
+					item.appendChild( ui.make( 'span', null, text ) );
+				}
+			} );
+			list.appendChild( item );
+		} );
+		box.textContent = '';
+		box.appendChild( pages.length ? list : ui.make( 'p', null, __( 'We have no page of this bot.', 'genready' ) ) );
+		if ( answer && answer.note ) {
+			box.appendChild( ui.make( 'p', 'genready-bots__quiet', answer.note ) );
+		}
+	}
+
+	/**
+	 * Load the pages when the owner opens a bot for the first time, and again after an error.
+	 * The message stays at the bot: ui.say() would move the focus away from it.
+	 */
+	root.addEventListener( 'toggle', function ( event ) {
+		var details = event.target;
+		var bot = details.getAttribute( 'data-genready-pages' );
+		if ( ! bot || ! details.open || details.getAttribute( 'data-genready-loaded' ) ) {
+			return;
+		}
+		var box = details.querySelector( '[data-genready-field="pages"]' );
+		details.setAttribute( 'data-genready-loaded', '1' );
+		box.textContent = __( 'Loading…', 'genready' );
+		ui.call( 'GET', '/bots/pages?bot=' + encodeURIComponent( bot ) ).then( function ( answer ) {
+			showPages( box, answer );
+		} ).catch( function ( error ) {
+			details.removeAttribute( 'data-genready-loaded' );
+			box.textContent = ui.errorText( error );
+		} );
+	}, true ); // "toggle" does not bubble.
 
 	if ( confirmBox ) {
 		confirmBox.addEventListener( 'keydown', function ( event ) {
