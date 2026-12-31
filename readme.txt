@@ -4,7 +4,7 @@ Tags: ai readiness, agent readiness, ai search, ai crawlers, structured data
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -185,7 +185,7 @@ Yes. Clear the Kinsta cache in MyKinsta after you apply a fix. Kinsta has no pub
 
 = Where is the source code? =
 
-The source code is on [GitHub](https://github.com/odb366/genready-wordpress-plugin).
+The source code is on [GitHub](https://github.com/genready/genready-wordpress-plugin).
 
 The plugin includes Parsedown 1.8.0 (MIT license) to format text.
 
@@ -195,8 +195,12 @@ The plugin includes Parsedown 1.8.0 (MIT license) to format text.
 2. The result of each check, failures first, with the reason for each.
 3. The robots.txt fix: preview the change, then click Apply.
 4. Start without an account: enter any public page on your site and check its AI readiness.
+5. The "AI bots" tab: which AI bot your site refuses, what refuses it, and how to fix it.
 
 == Changelog ==
+
+= 1.3.1 =
+* New screenshot of the "AI bots" tab, and the new address of the source code. The features do not change.
 
 = 1.3.0 =
 * New "AI bots" tab: see which AI and search bots your site refuses, what refuses them, and what you can change.

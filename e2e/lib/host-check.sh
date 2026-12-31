@@ -21,7 +21,7 @@ host_ok() {
 	if [ "${GITHUB_ACTIONS:-}" = true ]; then
 		status=none
 	else
-		status=$(gh run list --repo odb366/genready-ai --workflow "Deploy GenReady" --limit 1 --json status -q '.[0].status' 2>/dev/null || echo unknown)
+		status=$(gh run list --repo genready/genready --workflow "Deploy GenReady" --limit 1 --json status -q '.[0].status' 2>/dev/null || echo unknown)
 	fi
 	avail=$(free -m | awk 'NR==2 {print $7}')
 	if [ "$status" = "in_progress" ] || [ "$status" = "queued" ] || [ "$status" = "unknown" ] || [ -z "$status" ]; then
