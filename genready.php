@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name:       GenReady – AI Search & Agent Readiness
+ * Plugin Name:       GenReady – AI Bot Tracker & AI Search Readiness
  * Plugin URI:        https://genready.ai/wordpress
- * Description:       See how AI search engines and agents read your site, and apply GenReady's fixes for robots.txt, structured data and llms.txt.
- * Version:           1.4.0
+ * Description:       See which AI bots visit your site, which ones your security plugin blocks, and what AI crawlers can read. Free, no account needed.
+ * Version:           1.4.1
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            GenReady
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'GENREADY_VERSION', '1.4.0' );
+define( 'GENREADY_VERSION', '1.4.1' );
 define( 'GENREADY_FILE', __FILE__ );
 define( 'GENREADY_DIR', __DIR__ );
 if ( ! defined( 'GENREADY_API_BASE' ) ) {

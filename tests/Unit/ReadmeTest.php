@@ -42,6 +42,23 @@ class ReadmeTest extends TestCase {
 		$this->assertStringContainsString( '= ' . GENREADY_VERSION . ' =', $this->sections()['Changelog'] );
 	}
 
+	public function test_the_listing_leads_with_the_ai_bots(): void {
+		$name  = 'GenReady – AI Bot Tracker & AI Search Readiness';
+		$short = 'See which AI bots visit your site, which ones your security plugin blocks, and what AI crawlers can read. Free, no account needed.';
+		$this->assertStringStartsWith( "=== $name ===\n", $this->readme() );
+		$this->assertStringContainsString( "\n\n$short\n\n== Description ==", $this->readme() );
+		$this->assertLessThanOrEqual( 150, strlen( $short ) );
+		$this->assertStringContainsString( "\nTags: ai bots, ai crawlers, ai search, ai visibility, llms.txt\n", $this->readme() );
+
+		$header = (string) file_get_contents( dirname( __DIR__, 2 ) . '/genready.php' );
+		$this->assertStringContainsString( " * Plugin Name:       $name\n", $header );
+		$this->assertStringContainsString( " * Description:       $short\n", $header );
+
+		$description = $this->sections()['Description'];
+		$this->assertSays( array( '**Who visited.**', '**Who was blocked.**', '**What they can read.**', 'The bot check stays off until you turn it on.' ), $description );
+		$this->assertLessThan( strpos( $description, '= Free, no account needed =' ), strpos( $description, '= Which AI bots visit your site' ) );
+	}
+
 	public function test_the_old_promise_about_contact_is_gone(): void {
 		$this->assertStringNotContainsString( 'it contacts GenReady only when an administrator opens or uses the GenReady page, or deletes the plugin.', $this->readme() );
 	}

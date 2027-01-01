@@ -1,34 +1,26 @@
-=== GenReady – AI Search & Agent Readiness ===
+=== GenReady – AI Bot Tracker & AI Search Readiness ===
 Contributors: genready
-Tags: ai readiness, agent readiness, ai search, ai crawlers, structured data
+Tags: ai bots, ai crawlers, ai search, ai visibility, llms.txt
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Free AI readiness score from an outside scan: see the text AI crawlers read, and what blocks them. No account needed.
+See which AI bots visit your site, which ones your security plugin blocks, and what AI crawlers can read. Free, no account needed.
 
 == Description ==
 
-[GenReady](https://genready.ai/) shows how ready your site is for AI search engines, such as ChatGPT and Perplexity, and for AI agents. It checks if they can find, read and cite your pages.
+ChatGPT, Claude and Perplexity send bots to read websites. A security plugin can block those bots without telling you.
 
-The scan runs on GenReady's servers and loads your page from the internet, as an AI crawler does. It can find problems that a check inside WordPress can miss, such as a firewall that blocks AI crawlers.
+[GenReady](https://genready.ai/) shows you:
 
-The plugin shows the result inside WordPress.
+* **Who visited.** The AI bots of the last 30 days, how often they came and which pages they opened.
+* **Who was blocked.** The bots that a security plugin or a server rule refused, and what you can change.
+* **What they can read.** A score for any public page, and the text AI crawlers get, next to a screenshot.
 
-= Free, no account needed =
-
-* The score of any public page on your site, with the Content, Crawlability and Agents scores.
-* "How AI sees this page": a screenshot next to the text AI crawlers read.
-* A list of findings that tells you what to fix, and why.
-* 3 scans a day for each site.
-
-= Free with a GenReady account =
-
-* One click in the plugin makes the account and saves your site and your results.
-* 25 scans a month of any page, 1 API credit each.
+All of this is free and works without an account. The bot check stays off until you turn it on.
 
 = Which AI bots visit your site, and which ones does it refuse? =
 
@@ -42,6 +34,20 @@ It has limits:
 * A page cache can answer a visit before WordPress starts. The check does not see that visit. The numbers can be too low on a site with a page cache.
 * A refusal by your host or by Cloudflare never reaches WordPress, so the check cannot see it.
 * Google and Bing have no list of pages. Meta and ByteDance do not publish the addresses of their bots, so the tab shows their visits as "Not confirmed".
+
+= Free, no account needed =
+
+The scan runs on GenReady's servers and loads your page from the internet, as an AI crawler does. It can find problems that a check inside WordPress can miss, such as a firewall that blocks AI crawlers. The plugin shows the result inside WordPress.
+
+* The score of any public page on your site, with the Content, Crawlability and Agents scores.
+* "How AI sees this page": a screenshot next to the text AI crawlers read.
+* A list of findings that tells you what to fix, and why.
+* 3 scans a day for each site.
+
+= Free with a GenReady account =
+
+* One click in the plugin makes the account and saves your site and your results.
+* 25 scans a month of any page, 1 API credit each.
 
 = With GenReady Pro and Agency =
 
@@ -200,6 +206,9 @@ The plugin includes Parsedown 1.8.0 (MIT license) to format text.
 6. The "AI bots" tab: which AI bots visited your site, with a bar for each day.
 
 == Changelog ==
+
+= 1.4.1 =
+* New name and new description: the plugin page starts with the AI bots now. The features do not change.
 
 = 1.4.0 =
 * The "AI bots" tab now shows which AI bots visited your site in the last 30 days, and the pages they opened. The check stores nothing new.
