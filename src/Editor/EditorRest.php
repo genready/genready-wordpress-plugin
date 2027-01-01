@@ -176,7 +176,7 @@ final class EditorRest {
 		foreach ( PageScans::problems( $report ) as $problem ) {
 			$problems[] = $problem + array( 'label' => 'fail' === $problem['verdict'] ? __( 'Fail', 'genready' ) : __( 'Warning', 'genready' ) );
 		}
-		$this->keep( $post_id, $id, $report['overall'], count( $problems ) );
+		$this->keep( $post_id, $id, $report );
 		return array(
 			'state'    => 'complete',
 			'last'     => self::summary(
@@ -193,18 +193,17 @@ final class EditorRest {
 	}
 
 	/**
-	 * Keep a score with the open post. Reports does the same for each report it reads, but it has only the address,
+	 * Keep a result with the open post. Reports does the same for each report it reads, but it has only the address,
 	 * and WordPress finds no post for the address of the blog page. A scan of another page is not kept.
 	 *
-	 * @param int    $post_id  The open post.
-	 * @param string $id       Report ID.
-	 * @param int    $score    The AI readiness score.
-	 * @param int    $problems Number of problems.
+	 * @param int    $post_id The open post.
+	 * @param string $id      Report ID.
+	 * @param array  $report  Report from Reports::summarize().
 	 */
-	private function keep( int $post_id, string $id, int $score, int $problems ): void {
+	private function keep( int $post_id, string $id, array $report ): void {
 		$entry = array_column( $this->recent(), null, 'id' )[ $id ] ?? null;
 		if ( null !== $entry && $entry['at'] > 0 ) {
-			$this->pages->remember( $entry['url'], $id, $score, $entry['at'], $this->domain(), $problems, $post_id );
+			$this->pages->remember( $entry['url'], $id, PageScans::result( $report ), $entry['at'], $this->domain(), $post_id );
 		}
 	}
 

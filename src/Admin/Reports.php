@@ -354,7 +354,7 @@ class Reports {
 		$connection = $this->store->load();
 		$domain     = is_array( $connection ) ? (string) ( $connection['domain_id'] ?? '' ) : '';
 		$at         = $entry['at'] > 0 ? $entry['at'] : (int) ( $report['scanned_at'] ?? 0 );
-		$this->pages->remember( $entry['url'], $id, (int) $report['overall'], $at, $domain, count( PageScans::problems( $report ) ) );
+		$this->pages->remember( $entry['url'], $id, PageScans::result( $report ), $at, $domain );
 	}
 
 	/**
@@ -536,7 +536,7 @@ class Reports {
 	 * @param array $data The `data` of a complete report.
 	 * @return array id, url, scanned_at (Unix time or 0), overall, content, crawlability, band,
 	 *               agents (array( 'detected', 'bonus' ) or null), sections (content, crawlability,
-	 *               agents: lists of array( 'name', 'verdict', 'reason', 'how', 'fix' )), ai_view
+	 *               agents: lists of array( 'name', 'verdict', 'reason', 'how', 'fix', 'key' )), ai_view
 	 *               (markdown, truncated, screenshot, gap) and report_link.
 	 */
 	public static function summarize( array $data ): array {
@@ -702,6 +702,7 @@ class Reports {
 			'reason'  => Text::cap( (string) preg_replace( '/\s+/u', ' ', $reason ), self::MAX_REASON ),
 			'how'     => 'pass' === $verdict ? '' : $how,
 			'fix'     => 'pass' !== $verdict && isset( self::FIX_FOR[ $key ] ) ? self::FIX_FOR[ $key ] : null,
+			'key'     => $key,
 		);
 	}
 

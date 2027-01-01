@@ -163,7 +163,16 @@ final class AccountCreator {
 		$pages = new PageScans();
 		foreach ( $adopted as $scan ) {
 			if ( null !== $scan['score'] ) {
-				$pages->remember( $scan['url'], $scan['id'], $scan['score'], $scan['at'], $domain, null );
+				$pages->remember(
+					$scan['url'],
+					$scan['id'],
+					array(
+						'score'    => $scan['score'],
+						'problems' => null,
+					),
+					$scan['at'],
+					$domain
+				);
 			}
 		}
 		$this->scans->clear();

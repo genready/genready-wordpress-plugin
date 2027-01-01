@@ -170,6 +170,17 @@ class AccountCreatorTest extends TestCase {
 		$this->assertSame( array( self::ID2, 72, null ), array( $last['id'], $last['score'], $last['problems'] ) );
 	}
 
+	public function test_the_comparison_with_the_scan_before_stays_after_the_new_account(): void {
+		$pages = new PageScans();
+		$pages->remember( 'https://example.com/pricing/', '44444444-4444-4444-8444-444444444444', array( 'score' => 60, 'problems' => 1, 'checks' => array( 'h' => 'fail' ), 'names' => array( 'h' => 'H' ) ), 1, '' );
+		$entry = array_column( $this->scans->all(), null, 'id' )[ self::ID2 ];
+		$pages->remember( $entry['url'], self::ID2, array( 'score' => 72, 'problems' => 0, 'checks' => array( 'h' => 'pass' ), 'names' => array( 'h' => 'H' ) ), $entry['at'], '' );
+		$this->scans->set_score( self::ID2, 72 );
+		$this->client->public_result = $this->success();
+		$this->creator()->create( 'owner@example.com' );
+		$this->assertSame( array( 'H' ), $pages->progress( self::ID2, 5, self::DOMAIN, array() )['solved'] );
+	}
+
 	public function test_no_adopted_scan_leaves_no_last_report(): void {
 		$this->options['genready_settings'] = array( 'last_report_id' => '44444444-4444-4444-8444-444444444444', 'last_report_url' => 'https://example.com/old/' );
 		$this->client->public_result        = $this->success( array() );

@@ -138,7 +138,7 @@ class PanelTest extends RestTestCase {
 	}
 
 	public function test_the_first_data_shows_the_last_scan_without_a_call(): void {
-		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, 72, 1798452000, '', 4 );
+		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 4 ), 1798452000, '' );
 		$this->scans()->remember( self::OTHER_ID, self::PAGE, self::TOKEN );
 		$this->panel()->block_editor();
 		$data = $this->data();
@@ -156,7 +156,7 @@ class PanelTest extends RestTestCase {
 
 	public function test_the_first_data_cannot_end_the_script(): void {
 		Monkey\Functions\when( 'wp_date' )->justReturn( '</script><script>alert(1)</script>' );
-		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, 72, 1000, '', 4 );
+		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 4 ), 1000, '' );
 		$this->panel()->block_editor();
 		$this->assertStringNotContainsString( '<', $this->inline );
 		$this->assertSame( '</script><script>alert(1)</script>', $this->data()['last']['when'] );

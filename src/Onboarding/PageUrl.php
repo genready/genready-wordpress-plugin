@@ -121,8 +121,18 @@ final class PageUrl {
 	 */
 	public static function is_address_of( string $url, int $post_id ): bool {
 		$link = get_permalink( $post_id );
-		return is_string( $link ) && self::same_page( $url, $link )
-			&& (string) wp_parse_url( $url, PHP_URL_QUERY ) === (string) wp_parse_url( $link, PHP_URL_QUERY );
+		return is_string( $link ) && self::same_address( $url, $link );
+	}
+
+	/**
+	 * Tell whether two addresses name the same page with the same query.
+	 *
+	 * @param string $first  Page address.
+	 * @param string $second Page address.
+	 */
+	public static function same_address( string $first, string $second ): bool {
+		return self::same_page( $first, $second )
+			&& (string) wp_parse_url( $first, PHP_URL_QUERY ) === (string) wp_parse_url( $second, PHP_URL_QUERY );
 	}
 
 	/**

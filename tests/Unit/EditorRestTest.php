@@ -145,7 +145,7 @@ class EditorRestTest extends RestTestCase {
 		$this->connect();
 		$this->list_has( self::OTHER_ID, 50, 900 );
 		$this->options[ RecentReports::OPTION ][0]['url'] = 'https://example.com/about/';
-		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, 72, 1000, 'd1', 4 );
+		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 4 ), 1000, 'd1' );
 		$before                       = array( $this->options, $this->post_meta );
 		$this->client->request_result = report_fixture();
 		$result                       = $this->report( self::REPORT_ID );
@@ -156,7 +156,7 @@ class EditorRestTest extends RestTestCase {
 	public function test_a_deleted_old_scan_keeps_the_list(): void {
 		$this->connect();
 		$this->list_has( self::OTHER_ID, 50, 900 );
-		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, 72, 1000, 'd1', 4 );
+		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 4 ), 1000, 'd1' );
 		$before                       = $this->options;
 		$this->client->request_result = new ApiError( 404, 'NOT_FOUND', '' );
 		$result                       = $this->report( self::REPORT_ID );
@@ -166,7 +166,7 @@ class EditorRestTest extends RestTestCase {
 	}
 
 	public function test_an_old_scan_without_an_account_has_no_problems(): void {
-		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, 72, 1000, '', 4 );
+		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 4 ), 1000, '' );
 		$result = $this->report( self::REPORT_ID );
 		$this->assertSame( 'gone', $result['state'] );
 		$this->assertSame( 'The problems of this scan are no longer available. Scan the page again to see them.', $result['message'] );
@@ -187,7 +187,7 @@ class EditorRestTest extends RestTestCase {
 	}
 
 	public function test_to_read_the_current_state_makes_no_call(): void {
-		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, 72, 1000, '', 4 );
+		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 4 ), 1000, '' );
 		$this->scans()->remember( self::OTHER_ID, self::PAGE, self::TOKEN );
 		$current = $this->routes()->current( 5 );
 		$this->assertSame( array( self::REPORT_ID, self::OTHER_ID ), array( $current['last']['id'], $current['waiting']['id'] ) );
