@@ -95,6 +95,11 @@ class PageScansTest extends TestCase {
 		$this->assertNull( $latest['waiting'] );
 	}
 
+	// A site from before the list: Reports::recent() gives its last scan without a time and a score.
+	public function test_a_scan_without_a_time_and_a_score_does_not_wait(): void {
+		$this->assertSame( array( 'last' => null, 'waiting' => null ), $this->scans->latest( 5, 'd1', array( $this->entry( self::A, 0, null ) ) ) );
+	}
+
 	public function test_a_scan_from_version_1_5_shows_from_the_list(): void {
 		$this->assertSame( array( 'id' => self::A, 'score' => 72, 'problems' => null, 'at' => 1000 ), $this->scans->latest( 5, 'd1', array( $this->entry( self::A, 1000, 72 ) ) )['last'] );
 	}

@@ -292,6 +292,32 @@ class Reports {
 	}
 
 	/**
+	 * The state of one scan for the editor. With a connection also for a scan that left the recent list: the
+	 * page keeps its ID (PageScans). Such a read changes neither the list nor the last scan.
+	 *
+	 * @param string $id Report ID, in lower case.
+	 * @return array|ApiError See state().
+	 */
+	public function page_report( string $id ) {
+		$gone = array(
+			'state'   => 'gone',
+			'message' => __( 'This scan is no longer available. Check the page again.', 'genready' ),
+		);
+		if ( null !== $this->scans && null === $this->store->load() ) {
+			return in_array( $id, array_column( $this->scans->all(), 'id' ), true ) ? $this->anonymous_state( $id ) : $gone;
+		}
+		$this->claim();
+		if ( $this->recent->has( $id ) || strtolower( $this->last_report_id() ) === $id ) {
+			return $this->state( $id );
+		}
+		$result = $this->client->request( 'GET', '/api/v1/reports/' . $id );
+		if ( $result instanceof ApiError ) {
+			return 404 === $result->status ? $gone : $this->state_for_error( $result );
+		}
+		return $this->complete( $id, $result, false );
+	}
+
+	/**
 	 * Keep the score of a read report in the recent list and with its page. The last scan of a
 	 * site that scanned before the list existed joins the list as the oldest entry.
 	 *

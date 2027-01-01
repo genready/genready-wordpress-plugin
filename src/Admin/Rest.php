@@ -38,8 +38,6 @@ final class Rest {
 	const PREVIEW_TTL = 900;
 	/** User meta that hides the Plugins screen notice. */
 	const NOTICE_DISMISSED = 'genready_notice_dismissed';
-	/** Error codes that mean the plan does not include the action. */
-	const PLAN_CODES = array( 'PLAN_REQUIRED', 'DOMAIN_LIMIT_REACHED', 'CREDITS_EXHAUSTED' );
 	/** Longest form value accepted for a JSON-LD property. */
 	const MAX_VALUE = 2048;
 
@@ -247,7 +245,7 @@ final class Rest {
 	 */
 	public function connect_oauth( $request ) {
 		if ( null !== $this->store->load() ) {
-			return $this->error( __( 'Disconnect GenReady first.', 'genready' ), 'CONNECTED' );
+			return RestError::make( __( 'Disconnect GenReady first.', 'genready' ), 'CONNECTED' );
 		}
 		return array( 'url' => $this->oauth->authorize_url( get_current_user_id(), true === $request->get_param( 'send_email' ) ) );
 	}
@@ -262,7 +260,7 @@ final class Rest {
 		$key    = $request->get_param( 'key' );
 		$result = $this->api_key->connect( is_string( $key ) ? $key : '' );
 		if ( isset( $result['error'] ) ) {
-			return $this->failure( $result );
+			return RestError::from_result( $result );
 		}
 		$this->reports->forget_account();
 		$this->scans->clear(); // A new connection ends the scans without an account (spec R20).
@@ -306,7 +304,7 @@ final class Rest {
 		// The setup prints the tag before it asks GenReady, so a failed check can leave the tag on.
 		$tag_on = MetaTag::is_valid( get_option( MetaTag::OPTION ) );
 		if ( isset( $result['error'] ) ) {
-			return $this->failure( $result, array( 'tag_on' => $tag_on ) );
+			return RestError::from_result( $result, array( 'tag_on' => $tag_on ) );
 		}
 		$this->reports->forget_account();
 		return array(
@@ -327,24 +325,34 @@ final class Rest {
 		$url = (string) $request->get_param( 'url' );
 		if ( RestArgs::NOT_A_PAGE === $url ) {
 			// Not empty, but not an http or https address: never the home page instead (spec 4.1).
-			return $this->error( __( 'Enter an address on this site.', 'genready' ), 'NOT_THIS_SITE' );
+			return RestError::make( __( 'Enter an address on this site.', 'genready' ), 'NOT_THIS_SITE' );
 		}
+		return $this->start( $url );
+	}
+
+	/**
+	 * Start a scan. The editor uses it too.
+	 *
+	 * @param string $url Page address, or '' for the home page.
+	 * @return array|\WP_Error array( 'report_id' => string ) or array( 'scan_id' => string ).
+	 */
+	public function start( string $url ) {
 		if ( null !== $this->store->load() ) {
 			if ( '' !== $url && ! PageUrl::is_on_site( $url ) ) {
 				// The admin typed this address. Never scan the home page instead.
-				return $this->error( __( 'Enter an address on this site.', 'genready' ), 'NOT_THIS_SITE' );
+				return RestError::make( __( 'Enter an address on this site.', 'genready' ), 'NOT_THIS_SITE' );
 			}
 			$this->reports->claim(); // The new scan joins the list of this account only.
 			$result = $this->setup->scan( $url );
 			if ( isset( $result['error'] ) ) {
-				return $this->failure( $result );
+				return RestError::from_result( $result );
 			}
 			$this->reports->forget_account(); // The Account tab shows the credits left.
 			return array( 'report_id' => (string) $result['report_id'] );
 		}
 		$result = $this->scans->start( '' === $url ? home_url( '/' ) : $url );
 		if ( isset( $result['error'] ) ) {
-			return $this->failure( $result );
+			return RestError::from_result( $result );
 		}
 		return array( 'scan_id' => (string) $result['scan_id'] );
 	}
@@ -358,7 +366,7 @@ final class Rest {
 	public function report( $request ) {
 		// The stored IDs are lower case (AnonymousScans::remember(), RecentReports::add()).
 		$state = $this->reports->state( strtolower( (string) $request->get_param( 'scan' ) ) );
-		return $state instanceof ApiError ? $this->api_error( $state ) : $state;
+		return $state instanceof ApiError ? RestError::from_api( $state ) : $state;
 	}
 
 	/**
@@ -371,7 +379,7 @@ final class Rest {
 		$email  = $request->get_param( 'email' );
 		$result = $this->account->create( is_string( $email ) ? $email : '' );
 		if ( isset( $result['error'] ) ) {
-			return $this->failure( $result );
+			return RestError::from_result( $result );
 		}
 		$this->reports->forget_account();
 		return array( 'ok' => true );
@@ -410,12 +418,12 @@ final class Rest {
 	public function download( $request ) {
 		$kind = (string) $request->get_param( 'kind' );
 		if ( ! in_array( $kind, array( 'robots', 'llms' ), true ) ) {
-			return $this->error( __( 'GenReady could not do this. Try again.', 'genready' ) );
+			return RestError::make( __( 'GenReady could not do this. Try again.', 'genready' ) );
 		}
 		$preview = get_transient( $this->preview_key( $kind ) );
 		$content = is_array( $preview ) ? ( $preview['content'] ?? null ) : null;
 		if ( ! is_string( $content ) || '' === $content ) {
-			return $this->error( __( 'The preview expired. Preview again.', 'genready' ), 'PREVIEW_EXPIRED' );
+			return RestError::make( __( 'The preview expired. Preview again.', 'genready' ), 'PREVIEW_EXPIRED' );
 		}
 		return array(
 			'filename' => 'robots' === $kind ? 'robots.txt' : 'llms.txt',
@@ -433,7 +441,7 @@ final class Rest {
 		$kind   = (string) $request->get_param( 'kind' );
 		$action = (string) $request->get_param( 'action' );
 		if ( ! in_array( $kind, FixCards::KINDS, true ) ) {
-			return $this->error( __( 'GenReady could not do this. Try again.', 'genready' ) );
+			return RestError::make( __( 'GenReady could not do this. Try again.', 'genready' ) );
 		}
 		switch ( $action ) {
 			case 'preview':
@@ -445,7 +453,7 @@ final class Rest {
 			case 'live-check':
 				return $this->live_check( $kind );
 		}
-		return $this->error( __( 'GenReady could not do this. Try again.', 'genready' ) );
+		return RestError::make( __( 'GenReady could not do this. Try again.', 'genready' ) );
 	}
 
 	/**
@@ -520,12 +528,12 @@ final class Rest {
 		}
 		if ( $result instanceof ApiError ) {
 			if ( 'PLAN_REQUIRED' === $result->code && $this->cards->is_applied( $kind, $this->target( $kind, self::scan_param( $request ) ) ) ) {
-				return $this->error( __( 'This file does not update on the Free plan.', 'genready' ), 'PLAN_REQUIRED', 402 );
+				return RestError::make( __( 'This file does not update on the Free plan.', 'genready' ), 'PLAN_REQUIRED', 402 );
 			}
-			return $this->api_error( $result );
+			return RestError::from_api( $result );
 		}
 		if ( isset( $result['error'] ) ) {
-			return $this->failure( $result );
+			return RestError::from_result( $result );
 		}
 		set_transient( $this->preview_key( $kind ), $result, self::PREVIEW_TTL );
 		return $this->display( $kind, $result );
@@ -542,7 +550,7 @@ final class Rest {
 		$key     = $this->preview_key( $kind );
 		$preview = get_transient( $key );
 		if ( ! is_array( $preview ) ) {
-			return $this->error( __( 'The preview expired. Preview again.', 'genready' ), 'PREVIEW_EXPIRED' );
+			return RestError::make( __( 'The preview expired. Preview again.', 'genready' ), 'PREVIEW_EXPIRED' );
 		}
 		if ( 'robots' === $kind ) {
 			$result = $this->cards->robots()->apply( $preview );
@@ -551,7 +559,7 @@ final class Rest {
 		} else {
 			if ( ( $preview['target'] ?? null ) !== $this->target( $kind, self::scan_param( $request ) ) ) {
 				// The kept preview is for another page, for example from a second browser tab.
-				return $this->error( __( 'The preview expired. Preview again.', 'genready' ), 'PREVIEW_EXPIRED' );
+				return RestError::make( __( 'The preview expired. Preview again.', 'genready' ), 'PREVIEW_EXPIRED' );
 			}
 			$values = $this->sanitize_values( $request->get_param( 'values' ) );
 			if ( array() !== $values ) {
@@ -560,7 +568,7 @@ final class Rest {
 			$result = isset( $preview['error'] ) ? $preview : $this->cards->jsonld()->apply( $preview );
 		}
 		if ( isset( $result['error'] ) ) {
-			return $this->failure( $result );
+			return RestError::from_result( $result );
 		}
 		delete_transient( $key );
 		return $this->done( $kind, self::scan_param( $request ) );
@@ -582,7 +590,7 @@ final class Rest {
 			$result = $this->cards->jsonld()->undo( $this->target( $kind, $scan ) );
 		}
 		if ( isset( $result['error'] ) ) {
-			return $this->failure( $result );
+			return RestError::from_result( $result );
 		}
 		return $this->done( $kind, $scan );
 	}
@@ -612,12 +620,12 @@ final class Rest {
 			return $this->reconnect();
 		}
 		if ( 'jsonld' === $kind ) {
-			return $this->error( __( 'GenReady checks only robots.txt and llms.txt on your live site.', 'genready' ) );
+			return RestError::make( __( 'GenReady checks only robots.txt and llms.txt on your live site.', 'genready' ) );
 		}
 		$record  = $this->cards->store()->get( $kind );
 		$content = $record['content'] ?? null;
 		if ( ! is_string( $content ) || '' === $content ) {
-			return $this->error( __( 'Apply the fix first.', 'genready' ), 'NOT_APPLIED' );
+			return RestError::make( __( 'Apply the fix first.', 'genready' ), 'NOT_APPLIED' );
 		}
 		$path   = 'robots' === $kind ? '/robots.txt' : rtrim( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ), '/' ) . '/llms.txt';
 		$result = $this->client->request(
@@ -629,7 +637,7 @@ final class Rest {
 			)
 		);
 		if ( $result instanceof ApiError ) {
-			return $this->api_error( $result );
+			return RestError::from_api( $result );
 		}
 		$fresh = $this->cards->store()->get( $kind );
 		$same  = ( $fresh['mode'] ?? null ) === ( $record['mode'] ?? null )
@@ -738,61 +746,6 @@ final class Rest {
 	 * The error for a missing connection. No network call is made.
 	 */
 	private function reconnect(): \WP_Error {
-		return $this->error( __( 'Reconnect GenReady.', 'genready' ), 'RECONNECT' );
-	}
-
-	/**
-	 * A failed API call as a REST error with a plain message.
-	 *
-	 * @param ApiError $error The failure.
-	 */
-	private function api_error( ApiError $error ): \WP_Error {
-		return $this->error( $error->user_message(), $error->code, self::status_for( $error->code, $error->status ) );
-	}
-
-	/**
-	 * A refusal array from a unit as a REST error. SiteSetup and the file
-	 * writes add 'code' (and SiteSetup 'status') so the script can show the
-	 * next step.
-	 *
-	 * @param array $result array( 'error' => string, 'code'? => string, 'status'? => int|null ).
-	 * @param array $extra  More error data for the script, for example array( 'tag_on' => bool ).
-	 */
-	private function failure( array $result, array $extra = array() ): \WP_Error {
-		$code = is_string( $result['code'] ?? null ) && '' !== $result['code'] ? $result['code'] : 'GENREADY_ERROR';
-		return $this->error( (string) $result['error'], $code, self::status_for( $code, $result['status'] ?? null ), $extra );
-	}
-
-	/**
-	 * The REST status for an error: 402 when the plan does not include the
-	 * action, 429 when GenReady is busy, else 400.
-	 *
-	 * @param string   $code   Error code.
-	 * @param int|null $status HTTP status from GenReady, if any.
-	 */
-	private static function status_for( string $code, $status ): int {
-		if ( in_array( $code, self::PLAN_CODES, true ) ) {
-			return 402;
-		}
-		return 429 === $status ? 429 : 400;
-	}
-
-	/**
-	 * A REST error. The status is never 401 or 403.
-	 *
-	 * @param string $message Plain text for the admin.
-	 * @param string $code    Machine code for the script.
-	 * @param int    $status  400, 402 or 429.
-	 * @param array  $extra   More data for the script. It cannot replace status or genready_code.
-	 */
-	private function error( string $message, string $code = 'GENREADY_ERROR', int $status = 400, array $extra = array() ): \WP_Error {
-		return new \WP_Error(
-			'genready_error',
-			$message,
-			array(
-				'status'        => in_array( $status, array( 400, 402, 429 ), true ) ? $status : 400,
-				'genready_code' => $code,
-			) + $extra
-		);
+		return RestError::make( __( 'Reconnect GenReady.', 'genready' ), 'RECONNECT' );
 	}
 }

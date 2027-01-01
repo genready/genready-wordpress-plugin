@@ -88,7 +88,8 @@ final class PageScans {
 				continue;
 			}
 			if ( null === $entry['score'] ) {
-				$waiting = null === $waiting || $entry['at'] > $waiting['at'] ? $entry : $waiting;
+				// A scan without a time is from before the list (Reports::recent()).
+				$waiting = $entry['at'] > ( $waiting['at'] ?? 0 ) ? $entry : $waiting;
 			} elseif ( null === $last || $entry['at'] > $last['at'] ) {
 				$last = $entry;
 			}

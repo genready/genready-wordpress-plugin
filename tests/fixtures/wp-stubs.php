@@ -41,3 +41,18 @@ if ( ! class_exists( 'WP_REST_Response' ) ) {
 		}
 	}
 }
+if ( ! class_exists( 'WP_Post' ) ) {
+	class WP_Post {
+		public $ID;
+		public $post_status;
+		public $post_password;
+		public $post_type;
+		public $post_modified_gmt = '2027-01-01 10:00:00';
+		public function __construct( $id = 0, $status = 'publish', $password = '', $type = 'page' ) {
+			$this->ID            = $id;
+			$this->post_status   = $status;
+			$this->post_password = $password;
+			$this->post_type     = $type;
+		}
+	}
+}
