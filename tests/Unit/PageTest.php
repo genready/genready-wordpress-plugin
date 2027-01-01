@@ -23,9 +23,11 @@ require_once dirname( __DIR__ ) . '/fixtures/fix-doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/fix-plan.php';
 require_once dirname( __DIR__ ) . '/fixtures/rest-doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/bots-screen.php';
+require_once dirname( __DIR__ ) . '/fixtures/FakePosts.php';
 
 class PageTest extends TestCase {
 	use BotsScreen;
+	use \GenReady\Tests\Fixtures\FakePosts;
 
 	/** @var int How often the page read the data of the tab "AI bots". */
 	private $bots_reads = 0;
@@ -54,6 +56,7 @@ class PageTest extends TestCase {
 		parent::setUp();
 		Monkey\setUp();
 		Monkey\Functions\when( 'wp_kses' )->returnArg( 1 );
+		$this->fake_posts();
 		$this->options    = array();
 		$this->transients = array();
 		$this->scripts    = array();

@@ -67,7 +67,7 @@ class PluginTest extends TestCase {
 		Monkey\Functions\expect( 'wp_remote_request' )->never();
 		Monkey\Actions\expectAdded( 'wp_head' )->once()->with( \Mockery::type( 'array' ), 1 );
 		Monkey\Actions\expectAdded( 'wp_head' )->once()->with( \Mockery::type( 'array' ), 20 );
-		Monkey\Actions\expectAdded( 'init' )->once()->with( \Mockery::type( 'array' ) );
+		Monkey\Actions\expectAdded( 'init' )->twice()->with( \Mockery::type( 'array' ) );
 		Monkey\Filters\expectAdded( 'wpseo_schema_graph' )->once()->with( \Mockery::type( 'array' ), 99 );
 		Monkey\Filters\expectAdded( 'rank_math/json_ld' )->once()->with( \Mockery::type( 'array' ), 99 );
 		Monkey\Filters\expectAdded( 'aioseo_schema_output' )->once()->with( \Mockery::type( 'array' ), 99 );

@@ -100,8 +100,9 @@ class UninstallTest extends TestCase {
 
 		$revoked = 0;
 		$this->uninstaller( function () use ( &$revoked ) { ++$revoked; } )->run();
-		$this->assertSame( array( array( '_genready_jsonld' ) ), $this->calls['delete_post_meta_by_key'] );
+		$this->assertSame( array( array( '_genready_jsonld' ), array( '_genready_scan' ) ), $this->calls['delete_post_meta_by_key'] );
 		$this->assertContains( array( 'genready_report_cache' ), $this->calls['delete_transient'] );
+		$this->assertContains( array( 'genready_issues_cache' ), $this->calls['delete_transient'] );
 
 		$this->assertSame( 'ORIG', $this->files->read( 'robots.txt' ) );
 		$this->assertSame( 'EDITED', $this->files->read( 'llms.txt' ) );
@@ -169,7 +170,7 @@ class UninstallTest extends TestCase {
 		$this->options['genready_connection'] = 'x';
 		$this->store->put( 'jsonld_home', array( 'content' => '{}' ) );
 		$this->uninstaller( function () { throw new \RuntimeException( 'network down' ); } )->run();
-		$this->assertCount( 1, $this->calls['delete_post_meta_by_key'] );
+		$this->assertCount( 2, $this->calls['delete_post_meta_by_key'] );
 		$this->assertArrayNotHasKey( 'genready_connection', $this->options );
 		$this->assertArrayNotHasKey( 'genready_fix_jsonld_home', $this->options );
 	}
@@ -182,7 +183,7 @@ class UninstallTest extends TestCase {
 		Monkey\Functions\expect( 'restore_current_blog' )->times( 3 );
 		$revoked = 0;
 		$this->uninstaller( function () use ( &$revoked ) { ++$revoked; } )->run();
-		$this->assertCount( 3, $this->calls['delete_post_meta_by_key'] );
+		$this->assertCount( 6, $this->calls['delete_post_meta_by_key'], 'two fields on each site' );
 		$this->assertCount( 1, $this->calls['delete_metadata'] );
 		$this->assertSame( array( 1, 2, 3 ), $switched );
 		$this->assertSame( 3, $revoked );

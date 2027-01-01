@@ -53,6 +53,18 @@ class PageUrlTest extends TestCase {
 		$this->assertFalse( PageUrl::is_on_site( 'http://localhost:2083/' ) );
 	}
 
+	public function test_an_address_belongs_to_a_post_only_with_the_same_query(): void {
+		$links = array( 5 => 'https://example.com/pricing/', 6 => 'https://example.com/?page_id=6' );
+		Monkey\Functions\when( 'get_permalink' )->alias( function ( $id ) use ( $links ) { return $links[ $id ] ?? false; } );
+		$this->assertTrue( PageUrl::is_address_of( 'http://www.example.com/pricing#top', 5 ) );
+		$this->assertFalse( PageUrl::is_address_of( 'https://example.com/pricing/?lang=de', 5 ) );
+		$this->assertFalse( PageUrl::is_address_of( 'https://example.com/about/', 5 ) );
+		$this->assertFalse( PageUrl::is_address_of( 'https://example.com/pricing/', 7 ), 'no such post' );
+		$this->permalinks = '';
+		$this->assertTrue( PageUrl::is_address_of( 'https://example.com/?page_id=6', 6 ) );
+		$this->assertFalse( PageUrl::is_address_of( 'https://example.com/?page_id=5', 6 ) );
+	}
+
 	// Review Focus 5.
 	public function test_home_test_ignores_scheme_www_case_slash_query_and_fragment(): void {
 		foreach ( array( 'https://example.com/', 'https://example.com', 'http://www.EXAMPLE.com/', 'https://example.com/?utm_source=x', 'https://example.com/#top' ) as $url ) {

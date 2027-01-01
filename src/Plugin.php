@@ -24,6 +24,7 @@ use GenReady\Compat\SeoPlugins;
 use GenReady\Connection\OAuth;
 use GenReady\Connection\SiteSetup;
 use GenReady\Connection\TokenStore;
+use GenReady\Editor\PageScans;
 use GenReady\Fixes\FileWriter;
 use GenReady\Fixes\FixStore;
 use GenReady\Fixes\JsonLdFix;
@@ -110,6 +111,7 @@ final class Plugin {
 		add_filter( 'robots_txt', array( $robots, 'filter' ), PHP_INT_MAX, 2 );
 		add_action( 'parse_request', array( $llms, 'serve' ), 0 );
 		add_action( 'init', array( $jsonld, 'register_meta' ) );
+		add_action( 'init', array( new PageScans(), 'register_meta' ) );
 		add_action( 'wp_head', array( $jsonld, 'print_script' ), 20 );
 		// Late, so the node meets every node the SEO plugin and other plugins added.
 		add_filter( SeoPlugins::SCHEMA_FILTERS['yoast'], array( $jsonld, 'yoast' ), 99 );

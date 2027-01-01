@@ -7,6 +7,7 @@
 
 namespace GenReady;
 
+use GenReady\Admin\Issues;
 use GenReady\Admin\RecentReports;
 use GenReady\Api\Client;
 use GenReady\Bots\Check;
@@ -15,6 +16,7 @@ use GenReady\Bots\Lists;
 use GenReady\Bots\VisitStore;
 use GenReady\Connection\OAuth;
 use GenReady\Connection\TokenStore;
+use GenReady\Editor\PageScans;
 use GenReady\Fixes\FileWriter;
 use GenReady\Fixes\FixStore;
 use GenReady\Onboarding\AnonymousScans;
@@ -37,9 +39,9 @@ class Uninstaller {
 	/** Options the plugin stores in each site. 'genready_fixes' is the name used before release. */
 	const OPTIONS = array( 'genready_connection', 'genready_fix_robots', 'genready_fix_llms', 'genready_fix_jsonld_home', 'genready_fixes', 'genready_meta', 'genready_settings', 'genready_oauth_pending', AnonymousScans::OPTION, Proof::OPTION, RecentReports::OPTION, Check::OPTION, Check::PURPOSE, Lists::OPTION );
 	/** Transients with a fixed name. Per-user ones are removed by prefix. */
-	const TRANSIENTS = array( 'genready_report_cache', 'genready_account_cache' );
-	/** Post meta key of the per-post JSON-LD record. */
-	const POST_META = '_genready_jsonld';
+	const TRANSIENTS = array( 'genready_report_cache', 'genready_account_cache', Issues::CACHE );
+	/** Post meta keys: the JSON-LD record and the last scan of each post. */
+	const POST_META = array( '_genready_jsonld', PageScans::META );
 	/** User meta key of the dismissed notice. It is network-wide. */
 	const USER_META = 'genready_notice_dismissed';
 
@@ -163,7 +165,9 @@ class Uninstaller {
 			delete_option( $option );
 		}
 		$this->delete_lock();
-		delete_post_meta_by_key( self::POST_META );
+		foreach ( self::POST_META as $key ) {
+			delete_post_meta_by_key( $key );
+		}
 		foreach ( self::TRANSIENTS as $transient ) {
 			delete_transient( $transient );
 		}

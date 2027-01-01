@@ -14,6 +14,7 @@ use GenReady\Api\Client;
 use GenReady\Compat\Caches;
 use GenReady\Connection\SiteSetup;
 use GenReady\Connection\TokenStore;
+use GenReady\Editor\PageScans;
 use GenReady\Verification\MetaTag;
 
 defined( 'ABSPATH' ) || exit;
@@ -159,6 +160,12 @@ final class AccountCreator {
 		$this->set_last_report( $adopted[0] ?? null, $domain );
 		// The adopted scans are reports of the account now, so the recent list keeps them.
 		( new RecentReports() )->replace( $adopted );
+		$pages = new PageScans();
+		foreach ( $adopted as $scan ) {
+			if ( null !== $scan['score'] ) {
+				$pages->remember( $scan['url'], $scan['id'], $scan['score'], $scan['at'], $domain, null );
+			}
+		}
 		$this->scans->clear();
 		delete_transient( SiteSetup::REPORT_CACHE );
 		set_transient(
