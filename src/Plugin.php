@@ -26,6 +26,7 @@ use GenReady\Connection\SiteSetup;
 use GenReady\Connection\TokenStore;
 use GenReady\Editor\EditorRest;
 use GenReady\Editor\PageScans;
+use GenReady\Editor\Panel;
 use GenReady\Fixes\FileWriter;
 use GenReady\Fixes\FixStore;
 use GenReady\Fixes\JsonLdFix;
@@ -163,6 +164,7 @@ final class Plugin {
 		);
 		$editor = new EditorRest( $this->store, $rest, $reports, $this->scans, new PageScans() );
 		add_action( 'rest_api_init', array( $editor, 'register' ) );
+		( new Panel( $this->store, $editor ) )->register();
 		$issues = new Issues( $this->store, $client, $reports );
 		add_action( 'rest_api_init', array( new IssuesRest( $issues ), 'register' ) );
 		( new Page( $this->store, $reports, $cards, $this->scans, $issues ) )->register();

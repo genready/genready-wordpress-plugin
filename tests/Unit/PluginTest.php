@@ -81,7 +81,7 @@ class PluginTest extends TestCase {
 		Monkey\Functions\when( 'add_filter' )->justReturn( true );
 		Monkey\Actions\expectAdded( 'rest_api_init' )->times( 6 );
 		Monkey\Actions\expectAdded( 'admin_menu' )->once();
-		Monkey\Actions\expectAdded( 'admin_enqueue_scripts' )->once();
+		Monkey\Actions\expectAdded( 'admin_enqueue_scripts' )->twice();
 		Monkey\Actions\expectAdded( 'admin_notices' )->once();
 		\GenReady\Plugin::instance()->boot();
 		$this->assertTrue( true );
