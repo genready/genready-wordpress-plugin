@@ -1,0 +1,26 @@
+{
+	"$schema": "https://playground.wordpress.net/blueprint-schema.json",
+	"features": {
+		"networking": true
+	},
+	"steps": [
+		{
+			"step": "defineWpConfigConsts",
+			"consts": {
+				"GENREADY_API_BASE": "http://127.0.0.1:5002",
+				"WP_ENVIRONMENT_TYPE": "local",
+				"WP_DEBUG": true,
+				"WP_DEBUG_LOG": true,
+				"WP_DEBUG_DISPLAY": false
+			}
+		},
+		{
+			"step": "activatePlugin",
+			"pluginPath": "genready/genready.php"
+		},
+		{
+			"step": "runPHP",
+			"code": "<?php\nrequire '/wordpress/wp-load.php';\nupdate_option( 'permalink_structure', '/%postname%/' );\nflush_rewrite_rules();\n$home = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Welcome', 'post_name' => 'welcome' ) );\nwp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Pricing', 'post_name' => 'pricing' ) );\nupdate_option( 'show_on_front', 'page' );\nupdate_option( 'page_on_front', $home );\nupdate_option( 'e2e_site_issues', 1 );\n( new GenReady\\Connection\\TokenStore() )->save( array( 'method' => 'api_key', 'api_key' => 'gr_live_made_up_for_this_test', 'domain_id' => 'd1' ) );"
+		}
+	]
+}
