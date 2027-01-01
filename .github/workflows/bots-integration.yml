@@ -75,6 +75,12 @@ jobs:
           GENREADY_E2E_MOUNT_AT: ${{ matrix.mount }}
           GENREADY_E2E_MULTISITE: ${{ matrix.multisite }}
           GENREADY_E2E_SITE_URL: ${{ matrix.url }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.name == 'editor'
+        with:
+          name: editor-picture
+          path: e2e/test-results/editor.png
+          retention-days: 1
       - name: The end of the Playground log
         if: failure()
         run: tail -n 60 e2e/test-results/playground-*.log | php tests/integration/check.php clean

@@ -4,7 +4,7 @@ Tags: ai seo, ai search, chatgpt, geo, llms.txt
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -26,6 +26,8 @@ No tool can promise a citation. GenReady shows the problems that make one less l
 * **Crawlability**: if AI crawlers can reach and load the page.
 * **Agents**: the standards that AI agents use.
 * **How AI sees this page**: a screenshot next to the text AI crawlers read.
+
+You can also scan from the editor. The GenReady panel scans the public version of the page you edit, and shows its problems and how to fix them next to your text.
 
 The scan loads your page from the internet, as an AI crawler does. It can find a firewall that blocks AI crawlers, which a check inside WordPress can miss.
 
@@ -54,12 +56,12 @@ Limits: it does not work on multisite. It cannot see visits that a page cache, y
 
 == External services ==
 
-The plugin needs the GenReady service at [genready.ai](https://genready.ai/) to scan pages and write fixes. It sends nothing until an administrator clicks a button on the GenReady page. It never sends data about your visitors, and adds no JavaScript, cookies or GenReady requests to your public pages.
+The plugin needs the GenReady service at [genready.ai](https://genready.ai/) to scan pages and write fixes. It sends nothing until an administrator clicks a button on the GenReady page or in the editor. It never sends data about your visitors, and adds no JavaScript, cookies or GenReady requests to your public pages.
 
 What it sends, and when:
 
 * **Scans, accounts and fixes**: your site address, the plugin version and the WordPress version, plus the items below.
-* **A scan**: the page address. GenReady then loads that page. Your browser loads the screenshot from GenReady, which receives your IP address.
+* **A scan**, also from the editor: the page address. GenReady then loads that page. Your browser loads the screenshot from GenReady, which receives your IP address.
 * **"Create my free account"**: the email address you enter, the keys of your earlier results and a one-time code. GenReady asks your site for that code at `/wp-json/genready/v1/proof/`. An account without a password is deleted after 30 days.
 * **"Connect to GenReady"**: your admin email address, only if you tick that box. With "Use an API key", the key.
 * **The "Site issues" tab**: when an administrator opens it, the plugin asks GenReady for the last site scan, with the key of your site. It sends no page content.
@@ -99,6 +101,10 @@ No. Keep it. GenReady checks what AI search needs, and adds only what is missing
 
 Only when the site is open to the internet. GenReady cannot scan localhost or a site behind a password.
 
+= Where is GenReady in the editor? =
+
+In the block editor, open the page settings on the right and click "GenReady". In the classic editor, it is a box next to the text. Only administrators see it.
+
 = Does it change what Google may crawl? =
 
 No. GenReady checks every robots.txt change with two parsers, and refuses one that alters access for a crawler that is not an AI crawler.
@@ -113,7 +119,7 @@ We tested Wordfence, All-In-One Security (AIOS) and Kadence Security. For others
 
 = What happens if I deactivate or delete the plugin? =
 
-Deactivate: fixes that the plugin serves, the verification tag and the "AI bots" check stop. Your settings, results, counts and any robots.txt or llms.txt file stay. Delete: the plugin removes its data, the table and its file in `mu-plugins`, and restores your original files if nobody edited them.
+Deactivate: fixes that the plugin serves, the verification tag and the "AI bots" check stop. Your settings, results, scores, counts and any robots.txt or llms.txt file stay. Delete: the plugin removes its data, the scores it keeps with your pages, the table and its file in `mu-plugins`, and restores your original files if nobody edited them.
 
 = What happens if my plan ends? =
 
@@ -135,9 +141,9 @@ On [GitHub](https://github.com/genready/genready-wordpress-plugin). It includes 
 
 == Changelog ==
 
-= 1.5.0 =
-* Most content and crawlability problems now say how to fix them.
-* New "Site issues" tab: the problems of your whole site, the worst first, with links to edit the pages. It needs a site scan, which is part of the paid plans.
-* The plugin now shows the right number of scans of a free account: 100 a month.
+= 1.6.0 =
+* Scan from the editor: the new GenReady panel shows the score of the open page, its problems and how to fix them, next to your text. It works in the block editor and the classic editor.
+* The newest score of a page stays with the page, also when the scan is no longer in the list of recent scans.
+* The "Site issues" tab shows the address of a page such as `/?lang=de`, and no longer calls it "Home page".
 
 Older versions: [changelog.txt](https://plugins.svn.wordpress.org/genready/trunk/changelog.txt).

@@ -9,6 +9,8 @@ declare const wp: any;
 
 let errors: string[] = [];
 
+test.use({ viewport: { width: 1440, height: 900 } });
+
 test.beforeEach(async ({ page }) => {
 	errors = [];
 	page.on('pageerror', (error) => {
@@ -76,6 +78,8 @@ test('a scan in the block editor shows the score and how to fix a problem', asyn
 	await expect(panel.getByText('The page has two h1 headings.')).toBeVisible();
 	await panel.getByText('How to fix').click();
 	await expect(panel.getByText('Use one <h1> for the title of the page.')).toBeVisible();
+	// For .wordpress-org/screenshot-8.png. GitHub keeps it for a day (bots-integration.yml).
+	await page.screenshot({ path: 'test-results/editor.png' });
 	await expect(panel.getByRole('link', { name: 'Open the full report' })).toHaveAttribute('href', new RegExp(`^${API_BASE}/report/11111111-`));
 
 	await tools.resetHttpLog();
