@@ -167,6 +167,18 @@ class PageUrlTest extends TestCase {
 		$this->assertSame( '', PageUrl::edit_link( 'https://example.com/pricing/' ) );
 	}
 
+	public function test_the_blog_page_is_a_post(): void {
+		$options = array( 'show_on_front' => 'page', 'page_on_front' => 9, 'page_for_posts' => 7, 'permalink_structure' => '/%postname%/' );
+		Monkey\Functions\when( 'get_option' )->alias( function ( $k, $d = false ) use ( &$options ) { return $options[ $k ] ?? $d; } );
+		Monkey\Functions\when( 'url_to_postid' )->justReturn( 0 ); // As WordPress.
+		Monkey\Functions\when( 'get_permalink' )->alias( function ( $id ) { return 7 === $id ? 'https://example.com/blog/' : false; } );
+		$this->assertSame( 7, PageUrl::post_id( 'https://example.com/blog' ) );
+		$this->assertSame( 0, PageUrl::post_id( 'https://example.com/category/news/' ) );
+		$this->assertSame( 9, PageUrl::post_id( 'https://example.com/' ) );
+		$options['show_on_front'] = 'posts';
+		$this->assertSame( 0, PageUrl::post_id( 'https://example.com/blog/' ) );
+	}
+
 	public function test_a_static_home_page_is_a_post_and_a_list_of_posts_is_not(): void {
 		$this->posts();
 		$options = array( 'show_on_front' => 'page', 'page_on_front' => '9' );

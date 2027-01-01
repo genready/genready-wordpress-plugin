@@ -335,9 +335,10 @@ final class Page {
 		}
 		$name = $this->view_name( $tab, $connected );
 		if ( 'overview' === $name && $connected ) {
-			$state = $this->state(); // Before the list: reading the report keeps its score in the list.
-			$open  = (string) $this->shown;
-			$scans = $this->reports->recent();
+			$state  = $this->state(); // Before the list: reading the report keeps its score in the list.
+			$open   = (string) $this->shown;
+			$scans  = $this->reports->recent();
+			$latest = '' === $open || $this->reports->is_newest( $open );
 			return array(
 				'connected'   => true,
 				'state'       => $state,
@@ -347,9 +348,9 @@ final class Page {
 				'scans'       => $scans,
 				'open_scan'   => $open,
 				// The fixes go with the newest scan of each page: the JSON-LD fix uses its report and its page.
-				'latest'      => '' === $open || $this->reports->is_newest( $open ),
+				'latest'      => $latest,
 				'newest'      => '' === $open ? '' : $this->reports->newest_of_page( $open ),
-			) + $this->progress( $open, $scans );
+			) + ( $latest ? $this->progress( $open, $scans ) : array() );
 		}
 		if ( 'start' === $name || 'overview' === $name ) {
 			$state = 'overview' === $name ? $this->state() : array( 'state' => 'none' ); // Before the list: reading the scan keeps its score.

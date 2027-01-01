@@ -436,6 +436,13 @@ class PageTest extends TestCase {
 		$this->assertStringNotContainsString( 'genready-progress', $this->render( array( 'scan' => self::SCAN1 ) ) );
 	}
 
+	// The query of an address counts for the comparison, but not for the notice "older scan".
+	public function test_an_older_scan_of_another_language_has_no_comparison(): void {
+		$this->two_scans( 'https://example.com/?lang=de', true );
+		array_unshift( $this->options[ RecentReports::OPTION ], array( 'id' => '33333333-3333-4333-8333-333333333333', 'url' => 'https://example.com/', 'at' => 3000, 'score' => 50 ) );
+		$this->assertStringNotContainsString( 'genready-progress', $this->render( array( 'scan' => self::SCAN2 ) ) );
+	}
+
 	public function test_the_recent_list_says_when_a_scan_has_no_score_yet(): void {
 		$this->scans()->remember( self::SCAN1, 'https://example.com/', self::TOKEN );
 		$this->scans()->remember( self::SCAN2, 'https://example.com/pricing/', self::TOKEN );

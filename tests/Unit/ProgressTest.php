@@ -68,6 +68,7 @@ class ProgressTest extends TestCase {
 
 	public function test_the_note_explains_a_move_without_a_changed_check(): void {
 		$this->assertSame( 'No check changed its result. Small changes are normal, for example when your server answers slower.', $this->text( 74, 72, array( 'same' => true ) )['note'] );
+		$this->assertSame( '', $this->text( 77, 72, array( 'same' => true ) )['note'], '5 points are not a small change' );
 		$this->assertSame( '', $this->text( 72, 72, array( 'same' => true ) )['note'] );
 		$this->assertSame( '', $this->text( 74, 72 )['note'] );
 	}

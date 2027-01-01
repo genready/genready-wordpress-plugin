@@ -63,11 +63,13 @@ final class PageScans {
 		$stored = self::field( $post_id, null );
 		$same   = null !== $stored && $stored['id'] === $id ? $stored : null;
 		$old    = null !== $stored && $stored['domain'] === $domain ? $stored : null;
+		// "Connect" clears the list of the scans without an account, so only the page still knows the scan before.
+		$last   = null !== $stored && '' === $stored['domain'] && $stored['at'] <= $at ? $stored : $old;
 		$checks = self::checks( $result['checks'] ?? null );
 		if ( null !== $same ) {
 			$before = $same['before'];
 		} else {
-			$before = null === $old ? null : self::compare( $old, $checks, $result['names'] ?? array() );
+			$before = null === $last ? null : self::compare( $last, $checks, $result['names'] ?? array() );
 		}
 		$field = array(
 			'post'     => $post_id,
@@ -133,7 +135,7 @@ final class PageScans {
 	 * @param string  $domain  The connected GenReady site, or ''.
 	 * @param array[] $recent  RecentReports::all() or AnonymousScans::all(), newest first.
 	 * @return array|null The scan before: 'score', 'at', 'solved' and 'new' (names of checks, or null when they are
-	 *                    not known) and 'same' (no check changed its verdict). Null without a scan before, and for a
+	 *                    not known) and 'same' (both scans have the same checks with the same verdicts). Null without a scan before, and for a
 	 *                    scan that is not the newest of its page.
 	 */
 	public function progress( string $id, int $post_id, string $domain, array $recent ): ?array {
@@ -144,10 +146,13 @@ final class PageScans {
 			$post_id = $found > 0 && PageUrl::is_address_of( $entry['url'], $found ) ? $found : 0;
 		}
 		$field = $post_id > 0 ? self::field( $post_id, $domain ) : null;
-		if ( null !== $field && ( $field['id'] !== $id || null !== $field['before'] ) ) {
-			return $field['id'] === $id ? $field['before'] : null;
+		if ( null !== $field && $field['id'] === $id && null !== $field['before'] ) {
+			return $field['before'];
 		}
-		return null === $entry ? null : self::from_list( $entry, $recent );
+		if ( null === $entry || ( null !== $field && $field['id'] !== $id && $field['at'] >= $entry['at'] ) ) {
+			return null;
+		}
+		return self::from_list( $entry, $recent );
 	}
 
 	/**
@@ -184,8 +189,9 @@ final class PageScans {
 		}
 		$solved = array();
 		$added  = array();
-		$same   = true;
-		foreach ( array_intersect_key( $checks, $old['checks'] ) as $key => $verdict ) {
+		$shared = array_intersect_key( $checks, $old['checks'] );
+		$same   = count( $shared ) === count( $checks ) && count( $shared ) === count( $old['checks'] );
+		foreach ( $shared as $key => $verdict ) {
 			$was  = $old['checks'][ $key ];
 			$same = $same && $was === $verdict;
 			if ( 'pass' === $verdict && 'pass' !== $was ) {
@@ -203,7 +209,7 @@ final class PageScans {
 	 * @param array         $scan   The scan before, with 'score' and 'at'.
 	 * @param string[]|null $solved Names of the solved problems.
 	 * @param string[]|null $added  Names of the new problems.
-	 * @param bool          $same   Whether no check changed its verdict.
+	 * @param bool          $same   Whether both scans have the same checks with the same verdicts.
 	 */
 	private static function before( array $scan, ?array $solved, ?array $added, bool $same ): array {
 		return array(
@@ -219,7 +225,8 @@ final class PageScans {
 	 * What remember() keeps of a report.
 	 *
 	 * @param array $report Report from Reports::summarize().
-	 * @return array 'score', 'problems', and 'checks' and 'names', the verdict and the name of each check by key.
+	 * @return array 'score', 'problems', and 'checks' and 'names', the verdict and the name of each check by key,
+	 *               without the checks that GenReady could not do.
 	 */
 	public static function result( array $report ): array {
 		$checks = array();
@@ -227,7 +234,7 @@ final class PageScans {
 		foreach ( is_array( $report['sections'] ?? null ) ? $report['sections'] : array() as $section ) {
 			foreach ( $section as $check ) {
 				// A report that version 1.6 cached has no keys.
-				if ( isset( $check['key'] ) ) {
+				if ( isset( $check['key'] ) && empty( $check['unknown'] ) ) {
 					$checks[ $check['key'] ] = $check['verdict'];
 					$names[ $check['key'] ]  = $check['name'];
 				}
@@ -282,6 +289,11 @@ final class PageScans {
 		}
 		$field['checks'] = self::checks( $field['checks'] ?? null );
 		$field['before'] = self::is_comparison( $field['before'] ?? null ) ? $field['before'] : null;
+		foreach ( array( 'solved', 'new' ) as $list ) {
+			if ( isset( $field['before'][ $list ] ) ) {
+				$field['before'][ $list ] = array_values( $field['before'][ $list ] ); // The editor needs a list, not an object.
+			}
+		}
 		return $field;
 	}
 

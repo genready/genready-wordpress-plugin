@@ -154,7 +154,13 @@ class PageScansTest extends TestCase {
 	public function test_a_check_that_only_one_scan_has_does_not_count(): void {
 		$this->scan( self::A, 1000, 72, array( 'h' => 'warn', 'old' => 'fail' ) );
 		$this->scan( self::B, 2000, 74, array( 'h' => 'warn', 'added' => 'fail' ) );
-		$this->assertSame( array( 'score' => 72, 'at' => 1000, 'solved' => array(), 'new' => array(), 'same' => true ), $this->scans->progress( self::B, 5, 'd1', array() ) );
+		$this->assertSame( array( 'score' => 72, 'at' => 1000, 'solved' => array(), 'new' => array(), 'same' => false ), $this->scans->progress( self::B, 5, 'd1', array() ) );
+	}
+
+	public function test_no_check_changed_needs_the_same_checks(): void {
+		$this->scan( self::A, 1000, 72, array( 'h' => 'warn', 'm' => 'pass' ) );
+		$this->scan( self::B, 2000, 74, array( 'm' => 'pass', 'h' => 'warn' ) );
+		$this->assertTrue( $this->scans->progress( self::B, 5, 'd1', array() )['same'] );
 	}
 
 	public function test_a_failure_that_is_a_warning_now_is_not_solved(): void {
@@ -217,6 +223,62 @@ class PageScansTest extends TestCase {
 		$this->assertNull( $this->scans->progress( self::B, 0, 'd1', array( $list[0], $this->entry( self::A, 1000, 72 ) ) ), 'another page' );
 		$this->assertNull( $this->scans->progress( self::B, 0, 'd1', array( $list[0], $this->entry( self::A, 1000, 72, $blog . '?lang=de' ) ) ), 'another language' );
 		$this->assertNull( $this->scans->progress( self::B, 0, 'd1', array() ) );
+	}
+
+	// "Connect" clears the list of the scans without an account, so only the page knows the scan before.
+	public function test_a_scan_without_an_account_counts_after_connect(): void {
+		$this->scan( self::A, 1000, 72, array( 'h' => 'fail' ), '' );
+		$this->scan( self::B, 2000, 85, array( 'h' => 'pass' ), 'd1' );
+		$this->assertSame( array( 72, array( 'Name h' ) ), array_values( array_intersect_key( $this->scans->progress( self::B, 5, 'd1', array() ), array( 'score' => 1, 'solved' => 1 ) ) ) );
+	}
+
+	public function test_a_scan_of_another_account_or_a_newer_one_is_not_the_scan_before(): void {
+		$this->scan( self::A, 1000, 72, array( 'h' => 'fail' ), 'd1' );
+		$this->scan( self::B, 2000, 85, array( 'h' => 'pass' ), 'd2' );
+		$this->assertNull( $this->scans->progress( self::B, 5, 'd2', array() ) );
+		$this->scan( self::A, 3000, 72, array( 'h' => 'fail' ), '' );
+		$this->scan( self::B, 2000, 85, array( 'h' => 'pass' ), 'd2' ); // An earlier report of the account.
+		$this->assertNull( $this->scans->progress( self::B, 5, 'd2', array() ) );
+	}
+
+	public function test_a_newer_scan_that_only_the_list_knows_is_compared_with_the_field(): void {
+		$this->scan( self::A, 1000, 72, array( 'h' => 'fail' ) );
+		$list = array( $this->entry( self::B, 2000, 85 ), $this->entry( self::A, 1000, 72 ) );
+		$this->assertSame( 72, $this->scans->progress( self::B, 5, 'd1', $list )['score'] );
+		$this->assertNull( $this->scans->progress( self::A, 5, 'd1', $list ) );
+	}
+
+	public function test_the_names_are_always_a_list(): void {
+		$this->two_scans();
+		$this->post_meta[5][ PageScans::META ]['before']['solved'] = array( 1 => 'H' );
+		$this->assertSame( array( 'H' ), $this->scans->progress( self::B, 5, 'd1', array() )['solved'] );
+	}
+
+	// GenReady could not do these checks. They show as a warning, but they say nothing about the page.
+	public function test_a_check_that_genready_could_not_do_is_not_compared(): void {
+		$detail = static function ( array $more ): array { return $more + array( 'name' => 'N', 'category' => 'crawlability', 'verdict' => 'warn' ); };
+		Monkey\Functions\when( 'wp_strip_all_tags' )->returnArg();
+		Monkey\Functions\when( 'esc_url_raw' )->returnArg();
+		$report = \GenReady\Admin\Reports::summarize(
+			array(
+				'scores' => array(
+					'overall'        => 74,
+					'details'        => array(
+						'robots_txt'  => $detail( array( 'accessUnverified' => true ) ),
+						'llm_txt'     => $detail( array( 'accessUnverified' => true ) ),
+						'ttfb'        => $detail( array( 'ms' => 0 ) ),
+						'xml_sitemap' => $detail( array() ),
+						'https'       => $detail( array() ),
+					),
+					'agentReadiness' => array( 'standards' => array( 'mcp_server_card' => array( 'name' => 'MCP', 'status' => 'unknown' ), 'nlweb' => array( 'name' => 'NLWeb', 'status' => 'not_detected' ) ) ),
+				),
+			)
+		);
+		$this->assertSame( array( 'https' => 'warn', 'nlweb' => 'warn' ), PageScans::result( $report )['checks'] );
+		$this->assertCount( 7, PageScans::problems( $report ), 'they still show as a warning' );
+
+		$known = \GenReady\Admin\Reports::summarize( array( 'scores' => array( 'overall' => 80, 'details' => array( 'robots_txt' => $detail( array( 'accessUnverified' => false ) ), 'ttfb' => $detail( array( 'ms' => 1200 ) ), 'xml_sitemap' => $detail( array( 'verdict' => 'pass' ) ) ) ) ) );
+		$this->assertSame( array( 'robots_txt' => 'warn', 'ttfb' => 'warn', 'xml_sitemap' => 'pass' ), PageScans::result( $known )['checks'] );
 	}
 
 	public function test_the_post_is_found_from_the_address_in_the_list(): void {

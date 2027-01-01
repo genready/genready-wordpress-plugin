@@ -14,6 +14,9 @@ defined( 'ABSPATH' ) || exit;
  * never that a fix raised the score: the time of the server is part of it.
  */
 final class Progress {
+	/** From this number of points a move is not small. */
+	const SMALL = 5;
+
 	/**
 	 * The texts of a comparison.
 	 *
@@ -34,7 +37,7 @@ final class Progress {
 				? self::same_day( $moved, $before['score'] )
 				: self::other_day( $moved, $before['score'], EditorRest::date( $before['at'] ) ),
 			'tone'  => $moved > 0 ? 'up' : $tone,
-			'note'  => $before['same'] && 0 !== $moved ? __( 'No check changed its result. Small changes are normal, for example when your server answers slower.', 'genready' ) : '',
+			'note'  => $before['same'] && 0 !== $moved && abs( $moved ) < self::SMALL ? __( 'No check changed its result. Small changes are normal, for example when your server answers slower.', 'genready' ) : '',
 			'lists' => self::lists( $before['solved'] ?? array(), $before['new'] ?? array() ),
 		);
 	}

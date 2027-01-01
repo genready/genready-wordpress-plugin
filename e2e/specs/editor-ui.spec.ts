@@ -97,8 +97,8 @@ test('a second scan shows what changed', async ({ page }) => {
 	await expect(box(page).locator('.genready-editor__progress')).toBeHidden(); // The first scan.
 	await scan(page).click();
 	await finish(page, { ...COMPLETE, last: { ...COMPLETE.last, progress: PROGRESS } });
-	await expect(box(page).getByText(PROGRESS.text)).toBeVisible();
-	await expect(box(page).getByRole('status')).not.toContainText('points');
+	await expect(box(page).locator('.genready-editor__moved')).toHaveText(PROGRESS.text);
+	await expect(box(page).getByRole('status').locator('.screen-reader-text')).toHaveText(PROGRESS.text); // Only a screen reader needs it there.
 	await expect(box(page).getByText('Meta Freshness')).toBeHidden();
 	await box(page).getByText('2 problems solved').click();
 	await expect(box(page).getByText('Meta Freshness')).toBeVisible();
@@ -118,6 +118,33 @@ test('the list of solved problems stays open when the list of problems loads', a
 	await answer(page, { ...COMPLETE, last: { ...LAST, progress: PROGRESS } });
 	await expect(box(page).getByText('Heading Structure')).toBeVisible();
 	await expect(box(page).getByText('Meta Freshness')).toBeVisible();
+});
+
+const again = (name: string, text: string) => ({ ...PROGRESS, text, lists: [{ label: '1 problem solved', names: [name] }] });
+
+test('the focus stays in the panel when a new scan changes the lists', async ({ page }) => {
+	await open(page, { last: { ...LAST, progress: again('First', '5 points higher') } });
+	await scan(page).click();
+	await box(page).getByText('1 problem solved').focus();
+	await finish(page, { ...COMPLETE, last: { ...COMPLETE.last, progress: again('Second', '9 points higher') } });
+	await expect(box(page).locator('.genready-editor__moved')).toHaveText('9 points higher');
+	await expect(box(page).getByText('1 problem solved')).toBeFocused();
+	await scan(page).click();
+	await box(page).getByText('1 problem solved').focus();
+	await finish(page, { ...COMPLETE, last: { ...COMPLETE.last, progress: { ...PROGRESS, lists: [] } } });
+	await expect(scan(page)).toBeFocused();
+});
+
+test('the lists of a new scan start closed', async ({ page }) => {
+	await open(page, { last: { ...LAST, progress: again('First', '5 points higher') } });
+	await box(page).getByText('1 problem solved').click();
+	await ui(page, 'unmount');
+	await ui(page, 'mount');
+	await expect(box(page).getByRole('listitem').filter({ hasText: 'First' })).toBeVisible();
+	await scan(page).click();
+	await finish(page, { ...COMPLETE, last: { ...COMPLETE.last, progress: again('Second', '9 points higher') } });
+	await expect(box(page).locator('.genready-editor__moved')).toHaveText('9 points higher');
+	await expect(box(page).getByText('Second', { exact: true })).toBeHidden();
 });
 
 test('a small move without a changed check has a note', async ({ page }) => {

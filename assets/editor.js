@@ -157,6 +157,9 @@
 			line.appendChild( spinner );
 		}
 		line.append( message.text );
+		if ( message.more ) {
+			line.append( ' ', make( 'span', 'screen-reader-text', message.more ) ); // Others see it below the score.
+		}
 		view.status.appendChild( line );
 		if ( message.plans ) {
 			view.status.appendChild( make( 'p' ) ).appendChild( makeLink( __( 'See plans', 'genready' ), PRICING_URL ) );
@@ -172,11 +175,18 @@
 		if ( view.drawnProgress === drawn ) {
 			return; // An open list stays open, also when the problems of the same scan load.
 		}
+		var focused = view.progress.contains( document.activeElement );
 		view.drawnProgress = drawn;
 		view.progress.textContent = '';
-		if ( ! progress ) {
-			return;
+		if ( progress ) {
+			fillProgress( progress );
 		}
+		if ( focused ) {
+			( view.progress.querySelector( 'summary' ) || view.scan ).focus(); // The line under the focus went away.
+		}
+	}
+
+	function fillProgress( progress ) {
 		view.progress.appendChild( make( 'p', 'genready-editor__moved genready-editor__moved--' + progress.tone, progress.text ) );
 		if ( progress.note ) {
 			view.progress.appendChild( make( 'p', 'genready-editor__quiet', progress.note ) );
@@ -319,8 +329,9 @@
 	function poll( id, started ) {
 		readReport( id ).then( function ( answer ) {
 			if ( answer.state === 'complete' ) {
+				state.changesOpen = []; // The lists of a new scan start closed.
 				set( keep( id, answer ) );
-				stop( { text: __( 'The scan is done.', 'genready' ), tone: 'success' } );
+				stop( { text: __( 'The scan is done.', 'genready' ), tone: 'success', more: answer.last.progress ? answer.last.progress.text : '' } );
 			} else if ( answer.state !== 'pending' ) {
 				stop( { text: answer.message, tone: 'error' } );
 			} else if ( Date.now() - started >= POLL_LIMIT_MS ) {

@@ -145,10 +145,15 @@ final class PageUrl {
 			return 0;
 		}
 		$id = (int) url_to_postid( $url );
-		if ( $id > 0 || ! self::is_home( $url ) || 'page' !== get_option( 'show_on_front' ) ) {
+		if ( $id > 0 || 'page' !== get_option( 'show_on_front' ) ) {
 			return $id;
 		}
-		return (int) get_option( 'page_on_front' );
+		if ( self::is_home( $url ) ) {
+			return (int) get_option( 'page_on_front' );
+		}
+		// WordPress finds no post for the page that shows the blog posts.
+		$blog = (int) get_option( 'page_for_posts' );
+		return $blog > 0 && self::same_page( $url, (string) get_permalink( $blog ) ) ? $blog : 0;
 	}
 
 	/**
