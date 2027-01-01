@@ -62,7 +62,11 @@ add_filter(
 		if ( 1 === $scans[ $id ]['reads'] ) {
 			return $answer( 202, array( 'statusUrl' => '/api/v1/reports/' . $id ) );
 		}
-		$check = static function ( string $name, string $verdict, string $category ): array {
+		// The person fixed the headings before the second scan of the same page.
+		$urls   = array_column( $scans, 'url' );
+		$number = array_search( $id, array_keys( $scans ), true );
+		$again  = array_search( $scans[ $id ]['url'], $urls, true ) !== $number;
+		$check  = static function ( string $name, string $verdict, string $category ): array {
 			return array(
 				'name'        => $name,
 				'verdict'     => $verdict,
@@ -77,11 +81,11 @@ add_filter(
 				'url'          => $scans[ $id ]['url'],
 				'completedAt'  => gmdate( 'c' ),
 				'scores'       => array(
-					'overall'      => 72,
+					'overall'      => $again ? 85 : 72,
 					'content'      => 70,
 					'crawlability' => 74,
 					'details'      => array(
-						'heading_cleanliness' => $check( 'Heading Structure', 'fail', 'content' ),
+						'heading_cleanliness' => $check( 'Heading Structure', $again ? 'pass' : 'fail', 'content' ),
 						'outbound_citations'  => $check( 'Links to Sources', 'warn', 'content' ),
 						'robots_txt'          => $check( 'AI Access Rules', 'pass', 'crawlability' ),
 					),
