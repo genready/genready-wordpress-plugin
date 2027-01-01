@@ -27,6 +27,8 @@ if ( 'list' !== $state ) :
 		'disconnected' => array( __( 'A site scan checks your pages together and shows which problems repeat. Site scans are part of the paid plans. Connect your GenReady account to see the results here.', 'genready' ), __( 'Go to the Overview', 'genready' ), $overview, false ),
 		'upgrade'      => array( __( 'A site scan checks your pages together and shows which problems repeat. It is part of the paid plans.', 'genready' ), __( 'See the plans', 'genready' ), 'https://genready.ai/pricing', true ),
 		'none'         => array( __( 'No site scan yet. Start one on genready.ai, and its results show here.', 'genready' ), __( 'Start a site scan on genready.ai', 'genready' ), $on_site, true ),
+		'waiting'      => array( __( 'The site scan waits for you. Choose the pages to scan on genready.ai.', 'genready' ), __( 'Choose the pages on genready.ai', 'genready' ), $on_site, true ),
+		'paused'       => array( __( 'The site scan is paused. Continue it on genready.ai.', 'genready' ), __( 'Open this site on genready.ai', 'genready' ), $on_site, true ),
 		'running'      => array( __( 'The site scan is not finished yet. Come back later, or follow it on genready.ai.', 'genready' ), __( 'Open this site on genready.ai', 'genready' ), $on_site, true ),
 		'failed'       => array( __( 'The last site scan did not finish.', 'genready' ), __( 'Start a site scan on genready.ai', 'genready' ), $on_site, true ),
 		'refused'      => array( $message, __( 'Open this site on genready.ai', 'genready' ), $on_site, true ),

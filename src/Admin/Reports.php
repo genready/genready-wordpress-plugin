@@ -45,6 +45,12 @@ class Reports {
 	const OWNER = 'reports_domain';
 	/** Detail keys of the crawlability section, for details without a category. */
 	const CRAWLABILITY_KEYS = array( 'https', 'robots_txt', 'waf_detection', 'ttfb', 'xml_sitemap', 'ai_meta_directives', 'html_size', 'paywall', 'llm_txt', 'alt_text', 'internal_links' );
+	/** Checks with another name in the fix list (shared/fixChecklist.ts) than in the scores. */
+	const CHECKLIST_NAMES = array(
+		'https'              => 'HTTPS',
+		'ai_meta_directives' => 'Meta Tag Restrictions',
+		'paywall'            => 'Paywall',
+	);
 
 	/**
 	 * Token storage.
@@ -571,12 +577,13 @@ class Reports {
 			$key      = (string) $key;
 			$name     = is_string( $detail['name'] ?? null ) ? $detail['name'] : $key;
 			$verdict  = self::verdict( $detail['verdict'] ?? '' );
-			$reason   = $problems[ $name ]['problem'] ?? ( is_string( $detail['description'] ?? null ) ? $detail['description'] : '' );
+			$problem  = $problems[ self::CHECKLIST_NAMES[ $key ] ?? $name ] ?? array();
+			$reason   = $problem['problem'] ?? ( is_string( $detail['description'] ?? null ) ? $detail['description'] : '' );
 			$category = $detail['category'] ?? null;
 			if ( 'content' !== $category && 'crawlability' !== $category ) {
 				$category = in_array( $key, self::CRAWLABILITY_KEYS, true ) ? 'crawlability' : 'content';
 			}
-			$sections[ $category ][] = self::check( $name, $verdict, $reason, $key, self::how( $problems[ $name ]['fix'] ?? '' ) );
+			$sections[ $category ][] = self::check( $name, $verdict, $reason, $key, self::how( $problem['fix'] ?? '' ) );
 		}
 		$standards = is_array( $scores['agentReadiness']['standards'] ?? null ) ? $scores['agentReadiness']['standards'] : array();
 		foreach ( $standards as $key => $standard ) {

@@ -88,9 +88,10 @@ class ReadmeTest extends TestCase {
 	}
 
 	public function test_the_listing_names_the_fix_texts_and_the_site_issues(): void {
-		$this->assertSays( array( 'Content and crawlability problems also say how to fix them.' ), $this->sections()['Description'] );
+		$this->assertSays( array( 'Most content and crawlability problems also say how to fix them.' ), $this->sections()['Description'] );
 		$paid = $this->part( 'Fixes with GenReady Pro and Agency' );
-		$this->assertSays( array( 'once a week', '"Site issues" tab', 'You start the site scan on genready.ai.' ), $paid );
+		$this->assertSays( array( 'you can scan your whole site once a week, on genready.ai', '"Site issues" tab' ), $paid );
+		$this->assertStringNotContainsString( 'also scan your whole site', $paid );
 		$this->assertSays( array( '**The "Site issues" tab**', 'asks GenReady for the last site scan', 'It sends no page content.' ), $this->sections()['External services'] );
 	}
 

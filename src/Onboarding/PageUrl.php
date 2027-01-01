@@ -65,7 +65,9 @@ final class PageUrl {
 		$parts = wp_parse_url( $url );
 		$path  = is_array( $parts ) && isset( $parts['path'] ) && '' !== $parts['path'] ? $parts['path'] : '/';
 		$query = is_array( $parts ) && isset( $parts['query'] ) && '' !== $parts['query'] ? '?' . $parts['query'] : '';
-		return $path . $query;
+		$text  = rawurldecode( $path . $query );
+		// Show other alphabets as letters, but no broken text and no control characters.
+		return 1 === preg_match( '/\A[^\p{C}]+\z/u', $text ) ? $text : $path . $query;
 	}
 
 	/**

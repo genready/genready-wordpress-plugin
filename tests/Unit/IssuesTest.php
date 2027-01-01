@@ -110,6 +110,20 @@ class IssuesTest extends TestCase {
 		);
 	}
 
+	public function test_blocked_search_bots_are_one_problem_with_one_fix(): void {
+		$site = array( 'id' => 'check-ai-access', 'metric' => 'AI Access Rules', 'verifyUrls' => array() );
+		$page = array( 'id' => 'issue-ai-access-rules', 'metric' => 'AI Access Rules', 'verifyUrls' => array( 'https://example.com/shop/' ) );
+
+		// The pages come from the second entry, because the first has none.
+		$both = Issues::summarize( array( 'actions' => array( $site, $page ) ) )['issues'];
+		$this->assertSame( array( 'check-ai-access' ), array_column( $both, 'id' ) );
+		$this->assertSame( array( 'robots', array( 'https://example.com/shop/' ) ), array( $both[0]['fix'], $both[0]['urls'] ) );
+
+		// The server could not check robots.txt for the whole site, so only the entry of the pages comes.
+		$one = Issues::summarize( array( 'actions' => array( $page ) ) )['issues'];
+		$this->assertSame( array( 'issue-ai-access-rules', 'robots' ), array( $one[0]['id'], $one[0]['fix'] ) );
+	}
+
 	public function test_a_blocked_newest_scan_and_an_unchecked_robots_txt(): void {
 		$list = Issues::summarize( fix_plan_fixture( array( 'blockedRun' => array( 'siteAnalysisId' => 'x', 'error' => 'robots.txt does not allow us.' ), 'accessUnverified' => true, 'analyzedAt' => null ) ) );
 		$this->assertSame( array( 0, 'robots.txt does not allow us.', true ), array( $list['scanned_at'], $list['blocked'], $list['unchecked'] ) );
@@ -133,6 +147,8 @@ class IssuesTest extends TestCase {
 		return array(
 			'paid plan'    => array( self::NONE, 'pro1', array( 'state' => 'none' ), 3 ),
 			'free plan'    => array( self::NONE, 'free', array( 'state' => 'upgrade' ), 3 ),
+			'waiting'      => array( 'The site analysis is not finished (awaiting_curation), so there is no plan yet.', 'pro1', array( 'state' => 'waiting' ), 1 ),
+			'paused'       => array( 'The site analysis is not finished (paused), so there is no plan yet.', 'pro1', array( 'state' => 'paused' ), 1 ),
 			'running'      => array( 'The site analysis is not finished (analyzing), so there is no plan yet.', 'free', array( 'state' => 'running' ), 1 ),
 			'broken'       => array( 'The newest site analysis failed, so there is no plan.', 'pro1', array( 'state' => 'failed' ), 1 ),
 			'blocked'      => array( 'This site does not allow us in its robots.txt.', 'pro1', array( 'state' => 'refused', 'message' => 'This site does not allow us in its robots.txt.' ), 1 ),

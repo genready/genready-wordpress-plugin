@@ -91,6 +91,14 @@ class PageUrlTest extends TestCase {
 		$this->assertSame( '/pricing/', PageUrl::label( 'https://example.com/pricing/' ) );
 	}
 
+	public function test_a_label_is_readable_in_other_alphabets(): void {
+		$this->assertSame( '/цени/', PageUrl::label( 'https://example.com/%D1%86%D0%B5%D0%BD%D0%B8/' ) );
+		// No text, a control character and a character that turns the direction stay as they are.
+		foreach ( array( '/%FF/', '/a%0Ab/', '/%E2%80%AEgnp/' ) as $path ) {
+			$this->assertSame( $path, PageUrl::label( 'https://example.com' . $path ) );
+		}
+	}
+
 	public function test_suggestions_are_published_pages_and_posts_without_a_password(): void {
 		$args = null;
 		Monkey\Functions\expect( 'get_posts' )->once()->andReturnUsing(

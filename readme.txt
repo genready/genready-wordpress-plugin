@@ -15,7 +15,7 @@ Scan your pages for AI search, see what keeps ChatGPT and Perplexity from citing
 People ask ChatGPT, Claude and Perplexity, and the answers cite web pages. [GenReady](https://genready.ai/) checks if your pages are ready to be one of them, and helps you fix what is not.
 
 1. **Scan.** Pick any public page. You get an AI readiness score in WordPress.
-2. **See what is wrong.** Each check says pass, warning or fail, and why. Content and crawlability problems also say how to fix them.
+2. **See what is wrong.** Each check says pass, warning or fail, and why. Most content and crawlability problems also say how to fix them.
 3. **Fix it.** Change the content yourself, or let GenReady write the robots.txt, llms.txt and structured data (paid plan).
 
 No tool can promise a citation. GenReady shows the problems that make one less likely, and helps you fix them.
@@ -42,7 +42,7 @@ Every fix has a preview, an Apply button and an Undo button. A fix changes nothi
 * **llms.txt**: a summary of your site and your best pages for AI agents.
 * **JSON-LD**: the structured data that a post, a page or your home page misses. It never overwrites your theme or SEO plugin.
 
-These plans also scan your whole site, once a week for each site. The "Site issues" tab shows what the scan found, the worst problem first, with links to edit the pages. You start the site scan on genready.ai.
+With these plans you can scan your whole site once a week, on genready.ai. The "Site issues" tab then shows what the scan found, the worst problem first, with links to edit the pages.
 
 It works next to Yoast SEO, Rank Math and All in One SEO, and clears the common page caches after each change. Agencies connect all client sites to one account.
 
@@ -135,7 +135,7 @@ On [GitHub](https://github.com/genready/genready-wordpress-plugin). It includes 
 == Changelog ==
 
 = 1.5.0 =
-* Content and crawlability problems now say how to fix them.
+* Most content and crawlability problems now say how to fix them.
 * New "Site issues" tab: the problems of your whole site, the worst first, with links to edit the pages. It needs a site scan, which is part of the paid plans.
 
 Older versions: [changelog.txt](https://plugins.svn.wordpress.org/genready/trunk/changelog.txt).

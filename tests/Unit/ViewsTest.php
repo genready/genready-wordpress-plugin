@@ -113,6 +113,25 @@ class ViewsTest extends TestCase {
 		$this->assertSame( str_repeat( 'a', 1000 ), $checks['Schema Markup']['how'] );
 	}
 
+	/** server/config/metricRegistry.ts names these checks differently from shared/fixChecklist.ts. */
+	public function test_a_check_finds_its_fix_when_the_checklist_has_another_name(): void {
+		$fixture                      = report_fixture();
+		$fixture['scores']['details'] = array(
+			'https'              => array( 'name' => 'HTTPS Security', 'verdict' => 'fail', 'description' => 'D' ),
+			'ai_meta_directives' => array( 'name' => 'Meta Tags', 'verdict' => 'fail', 'description' => 'D' ),
+			'paywall'            => array( 'name' => 'Paywall Block', 'verdict' => 'fail', 'description' => 'D' ),
+			'xml_sitemap'        => array( 'name' => 'Site Map', 'verdict' => 'fail', 'description' => 'D' ),
+		);
+		$fixture['fixChecklist']      = array();
+		foreach ( array( 'HTTPS', 'Meta Tag Restrictions', 'Paywall', 'Site Map' ) as $metric ) {
+			$fixture['fixChecklist'][] = array( 'metric' => $metric, 'problem' => "Problem of $metric", 'fix' => "Fix of $metric" );
+		}
+		$checks = Reports::summarize( $fixture )['sections']['crawlability'];
+		$this->assertSame( array( 'HTTPS Security', 'Meta Tags', 'Paywall Block', 'Site Map' ), array_column( $checks, 'name' ) );
+		$this->assertSame( array( 'Fix of HTTPS', 'Fix of Meta Tag Restrictions', 'Fix of Paywall', 'Fix of Site Map' ), array_column( $checks, 'how' ) );
+		$this->assertSame( 'Problem of HTTPS', $checks[0]['reason'] );
+	}
+
 	public function test_a_fix_text_of_the_wrong_type_gives_no_line(): void {
 		$this->assertSame( array( '', '', 'A' ), array( Reports::how( null ), Reports::how( array( 'x' ) ), Reports::how( " A\n" ) ) );
 	}
@@ -570,6 +589,8 @@ class ViewsTest extends TestCase {
 			'disconnected' => array( array( 'state' => 'disconnected' ), 'Site scans are part of the paid plans. Connect your GenReady account to see the results here.', 'Go to the Overview', $page ),
 			'upgrade'      => array( array( 'state' => 'upgrade' ), 'It is part of the paid plans.', 'See the plans', 'https://genready.ai/pricing' ),
 			'none'         => array( array( 'state' => 'none' ), 'No site scan yet. Start one on genready.ai, and its results show here.', 'Start a site scan on genready.ai', $site ),
+			'waiting'      => array( array( 'state' => 'waiting' ), 'The site scan waits for you. Choose the pages to scan on genready.ai.', 'Choose the pages on genready.ai', $site ),
+			'paused'       => array( array( 'state' => 'paused' ), 'The site scan is paused. Continue it on genready.ai.', 'Open this site on genready.ai', $site ),
 			'running'      => array( array( 'state' => 'running' ), 'The site scan is not finished yet.', 'Open this site on genready.ai', $site ),
 			'failed'       => array( array( 'state' => 'failed' ), 'The last site scan did not finish.', 'Start a site scan on genready.ai', $site ),
 			'refused'      => array( array( 'state' => 'refused', 'message' => 'Not allowed ' . self::XSS ), 'Not allowed &lt;script&gt;', 'Open this site on genready.ai', $site ),

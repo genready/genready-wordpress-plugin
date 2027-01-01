@@ -21,15 +21,18 @@ defined( 'ABSPATH' ) || exit;
 final class Issues {
 	/** Transient with the list and the GenReady site it belongs to. */
 	const CACHE = 'genready_issues_cache';
-	/** Most page addresses of one problem. The server sends no more. */
+	/** Most page addresses of one problem. The server sends fewer today. */
 	const MAX_URLS = 50;
 	/** The severities of the server. */
 	const SEVERITIES = array( 'critical', 'high', 'medium', 'low' );
 	/** How the message of the server starts when a site has no result, and the state for it. */
 	const REASONS = array(
-		'No completed site analysis'        => 'none',
-		'The site analysis is not finished' => 'running',
-		'The newest site analysis failed'   => 'failed',
+		'No completed site analysis'                 => 'none',
+		// A scan that a person starts on genready.ai waits until they choose the pages.
+		'The site analysis is not finished (awaiting_curation)' => 'waiting',
+		'The site analysis is not finished (paused)' => 'paused',
+		'The site analysis is not finished'          => 'running',
+		'The newest site analysis failed'            => 'failed',
 	);
 
 	/**
@@ -67,8 +70,8 @@ final class Issues {
 	/**
 	 * What the tab shows.
 	 *
-	 * @return array 'state' is disconnected, upgrade (no site scan on the free plan), none, running, failed,
-	 *               refused or error (both with 'message'), or list (with 'list', see summarize()). Each state
+	 * @return array 'state' is disconnected, upgrade (no site scan on the free plan), none, waiting,
+	 *               paused, running, failed, refused or error (both with 'message'), or list (with 'list', see summarize()). Each state
 	 *               but disconnected has 'domain_id'.
 	 */
 	public function data(): array {
@@ -157,6 +160,7 @@ final class Issues {
 				$issues[] = self::issue( $action );
 			}
 		}
+		$issues  = self::join_access( $issues );
 		$blocked = is_array( $data['blockedRun'] ?? null ) ? ( $data['blockedRun']['error'] ?? '' ) : '';
 		$scanned = is_string( $data['analyzedAt'] ?? null ) ? strtotime( $data['analyzedAt'] ) : false;
 		return array(
@@ -170,6 +174,27 @@ final class Issues {
 	}
 
 	/**
+	 * The server can report blocked search bots twice: for the site, without pages, and for the pages.
+	 * They need the same fix, so the first one takes the pages of the second.
+	 *
+	 * @param array[] $issues Problems from issue().
+	 * @return array[]
+	 */
+	private static function join_access( array $issues ): array {
+		$at = array_flip( array_column( $issues, 'id' ) );
+		if ( ! isset( $at['check-ai-access'], $at['issue-ai-access-rules'] ) ) {
+			return $issues;
+		}
+		$site = $at['check-ai-access'];
+		$page = $at['issue-ai-access-rules'];
+		if ( array() === $issues[ $site ]['urls'] ) {
+			$issues[ $site ]['urls'] = $issues[ $page ]['urls'];
+		}
+		unset( $issues[ $page ] );
+		return array_values( $issues );
+	}
+
+	/**
 	 * One problem.
 	 *
 	 * @param array $action Action of the server with an id and a metric.
@@ -178,7 +203,7 @@ final class Issues {
 		$fix = null;
 		if ( 'LLMs.txt' === $action['metric'] ) {
 			$fix = 'llms';
-		} elseif ( 'check-ai-access' === $action['id'] ) {
+		} elseif ( in_array( $action['id'], array( 'check-ai-access', 'issue-ai-access-rules' ), true ) ) {
 			// Blocked search bots only. Blocked training bots are a choice of the owner.
 			$fix = 'robots';
 		}
