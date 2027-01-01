@@ -83,6 +83,17 @@ class ViewsTest extends TestCase {
 		return Page::view( 'overview', array( 'connected' => true, 'state' => array( 'state' => 'complete', 'report' => $report ) ) );
 	}
 
+	public function test_the_comparison_escapes_the_names_and_its_lists_are_closed(): void {
+		$view = array( 'connected' => true, 'state' => array( 'state' => 'complete', 'report' => Reports::summarize( report_fixture() ) ) );
+		$this->assertStringNotContainsString( 'genready-progress', Page::view( 'overview', $view ) );
+		$html = Page::view( 'overview', $view + array( 'progress' => array( 'text' => 'Higher', 'tone' => 'up', 'note' => 'A note', 'lists' => array( array( 'label' => '1 problem solved', 'names' => array( '<script>alert(1)</script>' ) ) ) ) ) );
+		$this->assert_safe( $html );
+		$this->assertStringContainsString( '<li>&lt;script&gt;alert(1)&lt;/script&gt;</li>', $html );
+		$this->assertStringContainsString( '<details class="genready-progress__list"><summary>1 problem solved</summary>', $html );
+		$this->assertStringContainsString( 'genready-progress__text--up', $html );
+		$this->assertStringContainsString( 'A note', $html );
+	}
+
 	public function test_a_problem_says_how_to_fix_it(): void {
 		$fixture                           = report_fixture();
 		$fixture['fixChecklist'][0]['fix'] = "Add one <h1>.\nThen scan again.";

@@ -10,6 +10,8 @@ namespace GenReady\Admin;
 use GenReady\Api\ApiError;
 use GenReady\Bots\Report;
 use GenReady\Connection\TokenStore;
+use GenReady\Editor\PageScans;
+use GenReady\Editor\Progress;
 use GenReady\Onboarding\AnonymousScans;
 use GenReady\Onboarding\PageUrl;
 use GenReady\Verification\MetaTag;
@@ -30,7 +32,7 @@ final class Page {
 	/** The tabs, in order. The Account tab keeps the slug "connection". */
 	const TABS = array( 'overview', 'issues', 'bots', 'connection' );
 	/** Views that view() may render. */
-	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner', 'issues', 'bots', 'bots-off', 'bots-line', 'bots-rules', 'bots-groups', 'bots-visitors' );
+	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner', 'issues', 'bots', 'bots-off', 'bots-line', 'bots-rules', 'bots-groups', 'bots-visitors', 'progress' );
 
 	/** Scans a month of the free GenReady plan: its API credits (apiCallsPerMonth in the server's shared/plans.ts). */
 	const FREE_SCANS = 100;
@@ -335,14 +337,16 @@ final class Page {
 		if ( 'overview' === $name && $connected ) {
 			$state = $this->state(); // Before the list: reading the report keeps its score in the list.
 			$open  = (string) $this->shown;
+			$scans = $this->reports->recent();
 			return array(
 				'connected'   => true,
 				'state'       => $state,
 				'cards'       => $this->fix_cards(),
 				'home'        => home_url( '/' ),
 				'suggestions' => PageUrl::suggestions(),
-				'scans'       => $this->reports->recent(),
+				'scans'       => $scans,
 				'open_scan'   => $open,
+				'progress'    => $this->progress( $open, $scans ),
 				// The fixes go with the newest scan of each page: the JSON-LD fix uses its report and its page.
 				'latest'      => '' === $open || $this->reports->is_newest( $open ),
 				'newest'      => '' === $open ? '' : $this->reports->newest_of_page( $open ),
@@ -350,13 +354,15 @@ final class Page {
 		}
 		if ( 'start' === $name || 'overview' === $name ) {
 			$state = 'overview' === $name ? $this->state() : array( 'state' => 'none' ); // Before the list: reading the scan keeps its score.
+			$scans = $this->scans->all();
 			return array(
 				'connected'   => false,
 				'home'        => home_url( '/' ),
 				'suggestions' => PageUrl::suggestions(),
 				'email'       => $this->user_email(),
-				'scans'       => $this->scans->all(),
+				'scans'       => $scans,
 				'state'       => $state,
+				'progress'    => 'overview' === $name ? $this->progress( (string) ( $state['scan_id'] ?? '' ), $scans ) : null,
 				'cards'       => 'overview' === $name ? $this->fix_cards() : array(),
 				// The scripts loaded the only scan, GenReady said it is gone, and the list is empty now (spec 11).
 				'notice'      => 'start' === $name && 'gone' === ( $this->state['state'] ?? '' ) ? (string) ( $this->state['message'] ?? '' ) : '',
@@ -368,6 +374,24 @@ final class Page {
 			'tag_on'    => MetaTag::is_valid( get_option( MetaTag::OPTION ) ),
 			'paused'    => ! $connected && AnonymousScans::paused(),
 		);
+	}
+
+	/**
+	 * What changed since the scan before. Call it after state(): reading the report keeps its checks with the page.
+	 *
+	 * @param string  $id    The open scan.
+	 * @param array[] $scans The recent scans.
+	 * @return array|null See Progress::text().
+	 */
+	private function progress( string $id, array $scans ): ?array {
+		$report = $this->state()['report'] ?? null;
+		$entry  = array_column( $scans, null, 'id' )[ $id ] ?? null;
+		if ( null === $report || null === $entry ) {
+			return null;
+		}
+		$connection = $this->store->load();
+		$domain     = is_array( $connection ) ? (string) ( $connection['domain_id'] ?? '' ) : '';
+		return Progress::text( $report['overall'], $entry['at'], ( new PageScans() )->progress( $id, 0, $domain, $scans ) );
 	}
 
 	/**

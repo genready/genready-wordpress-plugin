@@ -7,6 +7,7 @@
  * for the Fixes section, may be empty), home, suggestions, scans (from AnonymousScans::all() or
  * Reports::recent()), with a connection open_scan (the shown report), latest (false for a page
  * scanned again later, which shows no fixes) and newest (the newest scan of that page), and without one email.
+ * With a scan before of the same page also progress (from Progress::text()).
  *
  * @package GenReady
  */
@@ -119,6 +120,11 @@ $sections   = array(
 				<?php echo ScoreCard::ring( (int) $report['overall'], __( 'AI Readiness', 'genready' ), 128 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- ScoreCard::ring() escapes every attribute; the rest is fixed markup and integers. ?>
 				<p class="genready-band <?php echo esc_attr( $band['class'] ); ?>"><?php echo esc_html( $band['text'] ); ?></p>
 			</div>
+			<?php
+			if ( is_array( $view['progress'] ?? null ) ) {
+				echo Page::view( 'progress', $view['progress'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the view escapes every value.
+			}
+			?>
 			<ul class="genready-score__items">
 				<li>
 					<a class="genready-score__item" href="#genready-section-content">
