@@ -59,6 +59,14 @@ class ReadmeTest extends TestCase {
 		$this->assertLessThan( strpos( $description, '= Free, no account needed =' ), strpos( $description, '= Which AI bots visit your site' ) );
 	}
 
+	public function test_the_screenshots_start_with_the_ai_bots_and_each_has_a_text(): void {
+		preg_match_all( '/^(\d+)\. (.+)$/m', $this->sections()['Screenshots'], $found );
+		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bots visited your site', $found[2][0] );
+		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bot your site refuses', $found[2][1] );
+		$files = glob( dirname( __DIR__, 2 ) . '/.wordpress-org/screenshot-*.png' );
+		$this->assertSame( range( 1, count( $files ) ), array_map( 'intval', $found[1] ) );
+	}
+
 	public function test_the_old_promise_about_contact_is_gone(): void {
 		$this->assertStringNotContainsString( 'it contacts GenReady only when an administrator opens or uses the GenReady page, or deletes the plugin.', $this->readme() );
 	}

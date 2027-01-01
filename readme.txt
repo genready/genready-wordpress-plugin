@@ -198,12 +198,12 @@ The plugin includes Parsedown 1.8.0 (MIT license) to format text.
 
 == Screenshots ==
 
-1. The AI readiness score, the Content and Crawlability scores, the agent standards found, and a screenshot of the page.
-2. The result of each check, failures first, with the reason for each.
-3. The robots.txt fix: preview the change, then click Apply.
-4. Start without an account: enter any public page on your site and check its AI readiness.
-5. The "AI bots" tab: which AI bot your site refuses, what refuses it, and how to fix it.
-6. The "AI bots" tab: which AI bots visited your site, with a bar for each day.
+1. The "AI bots" tab: which AI bots visited your site, with a bar for each day.
+2. The "AI bots" tab: which AI bot your site refuses, what refuses it, and how to fix it.
+3. The AI readiness score, the Content and Crawlability scores, the agent standards found, and a screenshot of the page.
+4. The result of each check, failures first, with the reason for each.
+5. The robots.txt fix: preview the change, then click Apply.
+6. Start without an account: enter any public page on your site and check its AI readiness.
 
 == Changelog ==
 
