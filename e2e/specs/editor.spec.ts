@@ -86,9 +86,9 @@ test('a scan in the block editor shows the score and how to fix a problem', asyn
 	await expect(panel.getByRole('status')).toContainText('The scan is done.');
 	await expect(panel).toContainText('72');
 	await panel.getByText('2 problems').click();
-	await expect(panel.getByText('The page has two h1 headings.')).toBeVisible();
-	await panel.getByText('How to fix').click();
-	await expect(panel.getByText('Use one <h1> for the title of the page.')).toBeVisible();
+	await expect(panel.getByText('Hierarchy skip: H4 "Delivery".')).toBeVisible();
+	await panel.getByText('How to fix').first().click();
+	await expect(panel.getByText('Use one main heading (H1)')).toBeVisible();
 	// For .wordpress-org/screenshot-8.png. GitHub keeps it for a day (bots-integration.yml).
 	await page.screenshot({ path: 'test-results/editor.png' });
 	await expect(panel.getByRole('link', { name: 'Open the full report' })).toHaveAttribute('href', new RegExp(`^${API_BASE}/report/11111111-`));
@@ -140,7 +140,7 @@ test('the classic editor has the same in a box', async ({ page }) => {
 		await box.getByRole('button', { name: 'Scan this page' }).click();
 		await expect(box.getByRole('status')).toContainText('The scan is done.');
 		await box.getByText('2 problems').click();
-		await expect(box.getByText('The page has two h1 headings.')).toBeVisible();
+		await expect(box.getByText('Hierarchy skip: H4 "Delivery".')).toBeVisible();
 		await expect(page).toHaveURL(/post\.php\?post=\d+&action=edit$/); // The buttons do not save the post.
 
 		await page.fill('#title', 'Classic page');

@@ -81,16 +81,21 @@ add_filter(
 					'content'      => 70,
 					'crawlability' => 74,
 					'details'      => array(
-						'headingStructure' => $check( 'Heading Structure', 'fail', 'content' ),
-						'sourceLinks'      => $check( 'Source Links', 'warn', 'content' ),
-						'aiAccess'         => $check( 'AI Access', 'pass', 'crawlability' ),
+						'heading_cleanliness' => $check( 'Heading Structure', 'fail', 'content' ),
+						'outbound_citations'  => $check( 'Links to Sources', 'warn', 'content' ),
+						'robots_txt'          => $check( 'AI Access Rules', 'pass', 'crawlability' ),
 					),
 				),
 				'fixChecklist' => array(
 					array(
 						'metric'  => 'Heading Structure',
-						'problem' => 'The page has two h1 headings.',
-						'fix'     => 'Use one <h1> for the title of the page.',
+						'problem' => 'Heading hierarchy is broken. Hierarchy skip: H4 "Delivery".',
+						'fix'     => 'Use one main heading (H1) and H2/H3 headings for the parts. Move "Delivery" under a proper parent heading.',
+					),
+					array(
+						'metric'  => 'Links to Sources',
+						'problem' => 'No source links in the content (61 words).',
+						'fix'     => 'Add a link to the source where you make a claim or give a number: a study, official documentation or a report.',
 					),
 				),
 			)
