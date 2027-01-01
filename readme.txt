@@ -138,6 +138,7 @@ On [GitHub](https://github.com/genready/genready-wordpress-plugin). It includes 
 5. Start without an account: enter any public page on your site.
 6. The "AI bots" tab: which AI bots visited your site.
 7. The "AI bots" tab: which AI bot your site refuses, and how to fix it.
+8. The GenReady panel in the editor: the score of the page, its problems and how to fix them.
 
 == Changelog ==
 
