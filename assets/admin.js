@@ -538,7 +538,27 @@
 		window.setTimeout( tick, SHOT_POLL_MS );
 	}
 
+	/** Each answer ends the request for a review. It goes away at once, also when the call fails: it then shows on a later visit. */
+	function initReview( box ) {
+		box.querySelectorAll( '[data-genready-review]' ).forEach( function ( answer ) {
+			answer.addEventListener( 'click', function () {
+				var title = document.getElementById( 'genready-score-title' );
+				box.hidden = true;
+				if ( title ) {
+					title.tabIndex = -1;
+					title.focus(); // The button under the focus went away.
+				}
+				call( 'POST', '/review/end' ).catch( function () {} );
+			} );
+		} );
+	}
+
 	function initOverview() {
+		var review = root.querySelector( '.genready-review' );
+		if ( review ) {
+			initReview( review );
+		}
+
 		onAction( root, 'scan', function ( button ) {
 			return scan( setupLine( 'scan' ), button.getAttribute( 'data-genready-url' ) || '' );
 		}, connectionButtons );

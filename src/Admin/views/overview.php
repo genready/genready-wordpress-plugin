@@ -7,7 +7,7 @@
  * for the Fixes section, may be empty), home, suggestions, scans (from AnonymousScans::all() or
  * Reports::recent()), with a connection open_scan (the shown report), latest (false for a page
  * scanned again later, which shows no fixes) and newest (the newest scan of that page), and without one email.
- * With a scan before of the same page also progress (from Progress::text()).
+ * With a scan before of the same page also progress (from Progress::text()) and review (bool).
  *
  * @package GenReady
  */
@@ -15,6 +15,7 @@
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- included inside Page::view(); these variables are local.
 
 use GenReady\Admin\Page;
+use GenReady\Admin\ReviewRequest;
 use GenReady\Admin\ScoreCard;
 use GenReady\Onboarding\PageUrl;
 use GenReady\Support\Markdown;
@@ -125,6 +126,15 @@ $sections   = array(
 				echo Page::view( 'progress', $view['progress'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the view escapes every value.
 			}
 			?>
+			<?php if ( ! empty( $view['review'] ) ) : ?>
+				<div class="genready-review">
+					<p><?php esc_html_e( 'Your page improved. If GenReady helped, a short review helps other site owners find it.', 'genready' ); ?></p>
+					<p>
+						<a class="button" href="<?php echo esc_url( ReviewRequest::URL ); ?>" target="_blank" rel="noopener noreferrer" data-genready-review><?php esc_html_e( 'Write a review', 'genready' ); ?></a>
+						<button type="button" class="button-link" data-genready-review><?php esc_html_e( 'No, thanks', 'genready' ); ?></button>
+					</p>
+				</div>
+			<?php endif; ?>
 			<ul class="genready-score__items">
 				<li>
 					<a class="genready-score__item" href="#genready-section-content">

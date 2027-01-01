@@ -406,6 +406,20 @@ class PageTest extends TestCase {
 		$html = $this->render();
 		$this->assertStringContainsString( '13 points higher than in the scan before (72)', $html );
 		$this->assertStringContainsString( '<summary>1 new problem</summary>', $html );
+		$this->assertStringNotContainsString( 'genready-review', $html, 'nothing is solved' );
+	}
+
+	public function test_a_clear_success_asks_for_a_review_until_the_third_visit(): void {
+		$this->stub_views();
+		$this->posts[2] = 'https://example.com/sample-page/';
+		$this->two_scans( $this->posts[2], true );
+		( new PageScans() )->remember( $this->posts[2], self::SCAN1, array( 'score' => 72, 'problems' => 1, 'checks' => array( 'entity_ratio' => 'fail' ) ), 1000, 'd1' );
+		$html = $this->render();
+		$this->assertStringContainsString( 'Your page improved. If GenReady helped, a short review helps other site owners find it.', $html );
+		$this->assertStringContainsString( 'href="https://wordpress.org/support/plugin/genready/reviews/#new-post"', $html );
+		$this->assertStringContainsString( 'genready-review', $this->render() );
+		$this->assertStringContainsString( 'genready-review', $this->render() );
+		$this->assertStringNotContainsString( 'genready-review', $this->render() );
 	}
 
 	public function test_a_home_page_without_a_post_compares_the_scores(): void {

@@ -346,11 +346,10 @@ final class Page {
 				'suggestions' => PageUrl::suggestions(),
 				'scans'       => $scans,
 				'open_scan'   => $open,
-				'progress'    => $this->progress( $open, $scans ),
 				// The fixes go with the newest scan of each page: the JSON-LD fix uses its report and its page.
 				'latest'      => '' === $open || $this->reports->is_newest( $open ),
 				'newest'      => '' === $open ? '' : $this->reports->newest_of_page( $open ),
-			);
+			) + $this->progress( $open, $scans );
 		}
 		if ( 'start' === $name || 'overview' === $name ) {
 			$state = 'overview' === $name ? $this->state() : array( 'state' => 'none' ); // Before the list: reading the scan keeps its score.
@@ -362,11 +361,10 @@ final class Page {
 				'email'       => $this->user_email(),
 				'scans'       => $scans,
 				'state'       => $state,
-				'progress'    => 'overview' === $name ? $this->progress( (string) ( $state['scan_id'] ?? '' ), $scans ) : null,
 				'cards'       => 'overview' === $name ? $this->fix_cards() : array(),
 				// The scripts loaded the only scan, GenReady said it is gone, and the list is empty now (spec 11).
 				'notice'      => 'start' === $name && 'gone' === ( $this->state['state'] ?? '' ) ? (string) ( $this->state['message'] ?? '' ) : '',
-			);
+			) + ( 'overview' === $name ? $this->progress( (string) ( $state['scan_id'] ?? '' ), $scans ) : array() );
 		}
 		return array(
 			'connected' => $connected,
@@ -381,17 +379,21 @@ final class Page {
 	 *
 	 * @param string  $id    The open scan.
 	 * @param array[] $scans The recent scans.
-	 * @return array|null See Progress::text().
+	 * @return array 'progress', see Progress::text(), and 'review', whether to ask for a review. Empty without a report.
 	 */
-	private function progress( string $id, array $scans ): ?array {
+	private function progress( string $id, array $scans ): array {
 		$report = $this->state()['report'] ?? null;
 		$entry  = array_column( $scans, null, 'id' )[ $id ] ?? null;
 		if ( null === $report || null === $entry ) {
-			return null;
+			return array();
 		}
 		$connection = $this->store->load();
 		$domain     = is_array( $connection ) ? (string) ( $connection['domain_id'] ?? '' ) : '';
-		return Progress::text( $report['overall'], $entry['at'], ( new PageScans() )->progress( $id, 0, $domain, $scans ) );
+		$before     = ( new PageScans() )->progress( $id, 0, $domain, $scans );
+		return array(
+			'progress' => Progress::text( $report['overall'], $entry['at'], $before ),
+			'review'   => ReviewRequest::show( $report['overall'], $before ),
+		);
 	}
 
 	/**

@@ -811,6 +811,11 @@ class RestTest extends RestTestCase {
 		$this->assertSame( array( 'https://example.com/' ), $this->caches->calls );
 	}
 
+	public function test_an_answer_ends_the_request_for_a_review(): void {
+		$this->assertSame( array( 'ok' => true ), $this->rest()->end_review( new FakeRequest() ) );
+		$this->assertTrue( $this->options['genready_review']['ended'] );
+	}
+
 	public function test_dismiss_notice_stores_user_meta(): void {
 		$this->assertSame( array( 'ok' => true ), $this->rest()->dismiss_notice( new FakeRequest() ) );
 		$this->assertSame( 1, $this->user_meta[7]['genready_notice_dismissed'] );

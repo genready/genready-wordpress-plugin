@@ -13,6 +13,12 @@ const SHOT = 'https://genready.ai/screenshots/a.png';
 const PAGE = `<!doctype html><html><body>
 <div class="genready-admin">
 	<div id="genready-setup" hidden></div>
+	<h2 id="genready-score-title">AI Readiness Score</h2>
+	<div class="genready-review">
+		<p>Your page improved.</p>
+		<p><a class="button" href="https://wordpress.org/support/plugin/genready/reviews/#new-post" target="_blank" rel="noopener noreferrer" data-genready-review>Write a review</a>
+		<button type="button" class="button-link" data-genready-review>No, thanks</button></p>
+	</div>
 	<div class="genready-shot-frame">
 		<p class="genready-wait" data-genready-screenshot-wait data-genready-scan="${SCAN_ID}" data-genready-alt="Screenshot of your homepage"><span class="spinner is-active" aria-hidden="true"></span>Making the screenshot…</p>
 	</div>
@@ -98,6 +104,22 @@ test('a screenshot address that is not http(s) is never loaded', async ({ page }
 	await expect(page.getByText('This scan has no screenshot.')).toBeVisible();
 	await expect(page.locator('img')).toHaveCount(0);
 });
+
+for (const name of ['Write a review', 'No, thanks']) {
+	test(`"${name}" ends the request for a review, also when the call fails`, async ({ page, context }) => {
+		await context.route('https://wordpress.org/**', (route) => route.fulfill({ status: 200, body: 'reviews' }));
+		await open(page);
+		const tab = name === 'Write a review' ? context.waitForEvent('page', { timeout: 5_000 }) : null;
+		await page.getByText(name).click();
+		await expect(page.getByText('Your page improved.')).toBeHidden();
+		await expect(page.getByRole('heading', { name: 'AI Readiness Score' })).toBeFocused();
+		expect(await answer(page, null, true)).toBe('/genready/v1/review/end');
+		await expect(page.getByText('Your page improved.')).toBeHidden();
+		if (tab) {
+			expect((await tab).url()).toContain('wordpress.org/support/plugin/genready/reviews/');
+		}
+	});
+}
 
 test('the raw text toggle switches between the formatted and the raw text', async ({ page }) => {
 	await open(page);

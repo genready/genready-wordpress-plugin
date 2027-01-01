@@ -9,6 +9,7 @@ namespace GenReady;
 
 use GenReady\Admin\Issues;
 use GenReady\Admin\RecentReports;
+use GenReady\Admin\ReviewRequest;
 use GenReady\Api\Client;
 use GenReady\Bots\Check;
 use GenReady\Bots\EarlyFile;
@@ -38,7 +39,7 @@ class Uninstaller {
 		'llms'   => 'llms.txt',
 	);
 	/** Options the plugin stores in each site. 'genready_fixes' is the name used before release. */
-	const OPTIONS = array( 'genready_connection', 'genready_fix_robots', 'genready_fix_llms', 'genready_fix_jsonld_home', 'genready_fixes', 'genready_meta', 'genready_settings', 'genready_oauth_pending', AnonymousScans::OPTION, Proof::OPTION, RecentReports::OPTION, Check::OPTION, Check::PURPOSE, Lists::OPTION );
+	const OPTIONS = array( 'genready_connection', 'genready_fix_robots', 'genready_fix_llms', 'genready_fix_jsonld_home', 'genready_fixes', 'genready_meta', 'genready_settings', 'genready_oauth_pending', AnonymousScans::OPTION, Proof::OPTION, RecentReports::OPTION, Check::OPTION, Check::PURPOSE, Lists::OPTION, ReviewRequest::OPTION );
 	/** Transients with a fixed name. Per-user ones are removed by prefix. */
 	const TRANSIENTS = array( 'genready_report_cache', 'genready_account_cache', Issues::CACHE, EditorRest::FAILED );
 	/** Post meta keys: the JSON-LD record and the last scan of each post. */
