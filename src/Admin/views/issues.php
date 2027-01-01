@@ -90,7 +90,7 @@ $list = $data['list'];
 							<details class="genready-how"><summary><?php esc_html_e( 'How to fix', 'genready' ); ?></summary><p><?php echo esc_html( $issue['how'] ); ?></p></details>
 						<?php endif; ?>
 						<?php if ( $issue['count'] > 0 && array() !== $issue['urls'] ) : ?>
-							<details class="genready-how" data-genready-issue="<?php echo esc_attr( $issue['id'] ); ?>"><summary><?php esc_html_e( 'Pages', 'genready' ); ?></summary><div data-genready-field="pages"></div></details>
+							<details class="genready-how" data-genready-issue="<?php echo esc_attr( $issue['id'] ); ?>"><summary><?php esc_html_e( 'Pages', 'genready' ); ?></summary><div data-genready-field="pages" role="status"></div></details>
 						<?php endif; ?>
 					</div>
 					<span class="genready-issues__count"><?php echo esc_html( Issues::count_text( $issue ) ); ?></span>
@@ -101,7 +101,9 @@ $list = $data['list'];
 			<?php endforeach; ?>
 		</ul>
 	<?php endif; ?>
-	<p class="genready-footer">
-		<a href="<?php echo esc_url( $on_site ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Start a new site scan on genready.ai', 'genready' ); ?></a>
-	</p>
+	<?php if ( $data['can_start'] ?? true ) : ?>
+		<p class="genready-footer">
+			<a href="<?php echo esc_url( $on_site ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Start a new site scan on genready.ai', 'genready' ); ?></a>
+		</p>
+	<?php endif; ?>
 </section>

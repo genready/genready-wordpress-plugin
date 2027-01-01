@@ -54,15 +54,16 @@ final class PageUrl {
 	}
 
 	/**
-	 * The name of a page in the recent list. Plain text: callers escape it.
+	 * The name of a page in a list. Plain text: callers escape it. An address with a query is not called the home
+	 * page: with "?lang=de" a plugin can show another page.
 	 *
 	 * @param string $url Page address.
 	 */
 	public static function label( string $url ): string {
-		if ( self::is_home( $url ) ) {
+		$parts = wp_parse_url( $url );
+		if ( self::is_home( $url ) && ! isset( $parts['query'] ) ) {
 			return __( 'Home page', 'genready' );
 		}
-		$parts = wp_parse_url( $url );
 		$path  = is_array( $parts ) && isset( $parts['path'] ) && '' !== $parts['path'] ? $parts['path'] : '/';
 		$query = is_array( $parts ) && isset( $parts['query'] ) && '' !== $parts['query'] ? '?' . $parts['query'] : '';
 		$text  = rawurldecode( $path . $query );

@@ -555,6 +555,7 @@ class ViewsTest extends TestCase {
 		// The blocked bots have a number but no addresses, and llms.txt is about the whole site.
 		$this->assertSame( 1, substr_count( $html, 'data-genready-issue=' ) );
 		$this->assertStringContainsString( 'data-genready-issue="issue-heading-structure"', $html );
+		$this->assertStringContainsString( '<div data-genready-field="pages" role="status"></div>', $html, 'a screen reader hears "Loading…"' );
 	}
 
 	public function test_an_empty_site_scan_says_what_it_could_not_check(): void {
@@ -596,6 +597,12 @@ class ViewsTest extends TestCase {
 			'refused'      => array( array( 'state' => 'refused', 'message' => 'Not allowed ' . self::XSS ), 'Not allowed &lt;script&gt;', 'Open this site on genready.ai', $site ),
 			'error'        => array( array( 'state' => 'error', 'message' => 'GenReady did not answer. Try again.' ), 'GenReady did not answer. Try again.', 'Try again', $page . '&amp;tab=issues' ),
 		);
+	}
+
+	public function test_the_free_plan_gets_no_link_to_a_new_site_scan(): void {
+		$data = array( 'state' => 'list', 'list' => Issues::summarize( fix_plan_fixture() ) );
+		$this->assertStringNotContainsString( 'Start a new site scan', $this->issues_view( $data + array( 'can_start' => false ) ) );
+		$this->assertStringContainsString( 'Start a new site scan', $this->issues_view( $data + array( 'can_start' => true ) ) );
 	}
 
 	public function test_the_count_says_when_it_is_an_estimate(): void {

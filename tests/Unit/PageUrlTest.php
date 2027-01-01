@@ -103,6 +103,11 @@ class PageUrlTest extends TestCase {
 		$this->assertSame( '/pricing/', PageUrl::label( 'https://example.com/pricing/' ) );
 	}
 
+	public function test_the_home_page_of_a_language_is_not_the_home_page(): void {
+		$this->assertSame( '/?lang=de', PageUrl::label( 'https://example.com/?lang=de' ) );
+		$this->assertSame( 'Home page', PageUrl::label( 'https://example.com/' ) );
+	}
+
 	public function test_a_label_is_readable_in_other_alphabets(): void {
 		$this->assertSame( '/цени/', PageUrl::label( 'https://example.com/%D1%86%D0%B5%D0%BD%D0%B8/' ) );
 		// No text, a control character and a character that turns the direction stay as they are.

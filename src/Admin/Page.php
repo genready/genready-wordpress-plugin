@@ -322,7 +322,8 @@ final class Page {
 	 */
 	private function view_data( string $tab, bool $connected ): array {
 		if ( 'issues' === $tab ) {
-			return array( 'data' => $this->issues->data() );
+			$data = $this->issues->data();
+			return array( 'data' => 'list' === $data['state'] ? $data + array( 'can_start' => $this->issues->can_start() ) : $data );
 		}
 		if ( 'bots' === $tab ) {
 			return array(
