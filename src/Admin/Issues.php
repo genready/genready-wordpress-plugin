@@ -82,6 +82,9 @@ final class Issues {
 			$list = $cache['list'];
 		} else {
 			$result = $this->client->request( 'GET', '/api/v1/domains/' . rawurlencode( $domain_id ) . '/fix-plan' );
+			if ( ! $result instanceof ApiError && ! is_array( $result['actions'] ?? null ) ) {
+				$result = new ApiError( 200, 'BAD_RESPONSE', '' ); // Without a list we do not know that there are no problems.
+			}
 			if ( $result instanceof ApiError ) {
 				return $this->without_list( $result ) + array( 'domain_id' => $domain_id );
 			}

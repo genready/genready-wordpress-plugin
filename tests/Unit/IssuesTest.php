@@ -158,6 +158,15 @@ class IssuesTest extends TestCase {
 		$this->assertEquals( array( 'state' => 'error', 'message' => 'GenReady did not answer. Try again.', 'domain_id' => 'd1' ), $this->issues()->data() );
 	}
 
+	public function test_an_answer_without_a_list_is_an_error_and_not_a_site_without_problems(): void {
+		$this->connect();
+		foreach ( array( array(), array( 'actions' => 'x' ) ) as $answer ) {
+			$this->client->request_result = $answer;
+			$this->assertEquals( array( 'state' => 'error', 'message' => 'GenReady could not do this. Try again.', 'domain_id' => 'd1' ), $this->issues()->data() );
+		}
+		$this->assertArrayNotHasKey( Issues::CACHE, $this->transients );
+	}
+
 	public function test_the_cache_belongs_to_one_site(): void {
 		$this->connect();
 		$this->answers(
