@@ -68,8 +68,9 @@ class ReadmeTest extends TestCase {
 	public function test_the_screenshots_start_with_the_score_and_each_has_a_text(): void {
 		preg_match_all( '/^(\d+)\. (.+)$/m', $this->sections()['Screenshots'], $found );
 		$this->assertStringStartsWith( 'The AI readiness score', $found[2][0] );
-		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bots visited your site', $found[2][4] );
-		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bot your site refuses', $found[2][5] );
+		$this->assertStringStartsWith( 'The "Site issues" tab', $found[2][2] );
+		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bots visited your site', $found[2][5] );
+		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bot your site refuses', $found[2][6] );
 		$files = glob( dirname( __DIR__, 2 ) . '/.wordpress-org/screenshot-*.png' );
 		$this->assertSame( range( 1, count( $files ) ), array_map( 'intval', $found[1] ) );
 	}
@@ -88,6 +89,7 @@ class ReadmeTest extends TestCase {
 	}
 
 	public function test_the_listing_names_the_fix_texts_and_the_site_issues(): void {
+		$this->assertStringContainsString( '* With a free account: ' . \GenReady\Admin\Page::FREE_SCANS . ' scans a month', file_get_contents( dirname( __DIR__, 2 ) . '/readme.txt' ) );
 		$this->assertSays( array( 'Most content and crawlability problems also say how to fix them.' ), $this->sections()['Description'] );
 		$paid = $this->part( 'Fixes with GenReady Pro and Agency' );
 		$this->assertSays( array( 'you can scan your whole site once a week, on genready.ai', '"Site issues" tab' ), $paid );

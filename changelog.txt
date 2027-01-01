@@ -3,6 +3,7 @@ GenReady changelog
 = 1.5.0 =
 * Most content and crawlability problems now say how to fix them.
 * New "Site issues" tab: the problems of your whole site, the worst first, with links to edit the pages. It needs a site scan, which is part of the paid plans.
+* The plugin now shows the right number of scans of a free account: 100 a month.
 
 = 1.4.2 =
 * New name and shorter description. The features do not change.

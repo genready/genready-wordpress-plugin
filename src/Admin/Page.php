@@ -33,7 +33,7 @@ final class Page {
 	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner', 'issues', 'bots', 'bots-off', 'bots-line', 'bots-rules', 'bots-groups', 'bots-visitors' );
 
 	/** Scans a month of the free GenReady plan: its API credits (apiCallsPerMonth in the server's shared/plans.ts). */
-	const FREE_SCANS = 25;
+	const FREE_SCANS = 100;
 
 	/**
 	 * Token storage.

@@ -137,9 +137,9 @@ test('a scan error gets the focus; a 503 hides both forms and opens Connect', as
 	await page.getByRole('button', { name: 'Check AI readiness' }).click();
 	await settle(page, {
 		code: 'RATE_LIMITED',
-		message: "You used today's free scans. Create a free account for 25 scans a month.",
+		message: "You used today's free scans. Create a free account for 100 scans a month.",
 	});
-	await expect(region).toContainText("You used today's free scans. Create a free account for 25 scans a month.");
+	await expect(region).toContainText("You used today's free scans. Create a free account for 100 scans a month.");
 	await expect(region).toBeFocused();
 	await region.getByRole('button', { name: 'Create my free account' }).click();
 	await expect(page.getByLabel('Email')).toBeFocused();

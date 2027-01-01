@@ -124,6 +124,12 @@ class IssuesTest extends TestCase {
 		$this->assertSame( array( 'issue-ai-access-rules', 'robots' ), array( $one[0]['id'], $one[0]['fix'] ) );
 	}
 
+	public function test_a_tip_without_a_problem_text_shows_the_tip(): void {
+		$tip = array( 'id' => 'issue-quick-win', 'metric' => 'Quick Win', 'problem' => '', 'fix' => 'Add a summary at the top.' );
+		$one = Issues::summarize( array( 'actions' => array( $tip ) ) )['issues'][0];
+		$this->assertSame( array( 'Add a summary at the top.', '' ), array( $one['problem'], $one['how'] ) );
+	}
+
 	public function test_a_blocked_newest_scan_and_an_unchecked_robots_txt(): void {
 		$list = Issues::summarize( fix_plan_fixture( array( 'blockedRun' => array( 'siteAnalysisId' => 'x', 'error' => 'robots.txt does not allow us.' ), 'accessUnverified' => true, 'analyzedAt' => null ) ) );
 		$this->assertSame( array( 0, 'robots.txt does not allow us.', true ), array( $list['scanned_at'], $list['blocked'], $list['unchecked'] ) );

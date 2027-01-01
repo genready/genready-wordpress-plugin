@@ -387,9 +387,9 @@ class ViewsTest extends TestCase {
 
 	public function test_the_connect_texts_name_the_scans_of_a_free_account(): void {
 		$html = Page::view( 'connection', array( 'connected' => false, 'account' => null, 'tag_on' => false ) );
-		$this->assertStringContainsString( 'A free GenReady account includes 25 scans a month for any page on this site.', $html );
+		$this->assertStringContainsString( 'A free GenReady account includes 100 scans a month for any page on this site.', $html );
 		$html = Page::view( 'banner', array( 'email' => '' ) );
-		$this->assertStringContainsString( 'A free account includes 25 scans a month for any page on this site.', $html );
+		$this->assertStringContainsString( 'A free account includes 100 scans a month for any page on this site.', $html );
 	}
 
 	public function test_fixes_view_hides_the_file_action_when_the_site_may_not_write(): void {

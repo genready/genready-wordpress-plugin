@@ -33,6 +33,6 @@ test('the 4th scan of a day: the limit text', async ({ page }) => {
 	await login(page);
 	await openGenReady(page);
 	await page.getByRole('button', { name: 'Check AI readiness' }).click();
-	await expect(page.locator('#genready-scan-result')).toHaveText(/^(You used today's free scans|Free scans start again at .+)\. Create a free account for 25 scans a month\.$/);
+	await expect(page.locator('#genready-scan-result')).toHaveText(/^(You used today's free scans|Free scans start again at .+)\. Create a free account for 100 scans a month\.$/);
 	anonSeed('reset');
 });

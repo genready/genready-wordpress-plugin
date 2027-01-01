@@ -32,7 +32,7 @@ The scan loads your page from the internet, as an AI crawler does. It can find a
 = Free =
 
 * Without an account: 3 scans a day for each site.
-* With a free account: 25 scans a month, and your site and results are saved.
+* With a free account: 100 scans a month, and your site and results are saved.
 
 = Fixes with GenReady Pro and Agency =
 
@@ -127,15 +127,17 @@ On [GitHub](https://github.com/genready/genready-wordpress-plugin). It includes 
 
 1. The AI readiness score of a page, with its Content, Crawlability and Agents results.
 2. Each check, failures first, with the reason.
-3. The robots.txt fix: preview the change, then click Apply.
-4. Start without an account: enter any public page on your site.
-5. The "AI bots" tab: which AI bots visited your site.
-6. The "AI bots" tab: which AI bot your site refuses, and how to fix it.
+3. The "Site issues" tab: the problems of your whole site, the worst first (paid plans).
+4. The robots.txt fix: preview the change, then click Apply.
+5. Start without an account: enter any public page on your site.
+6. The "AI bots" tab: which AI bots visited your site.
+7. The "AI bots" tab: which AI bot your site refuses, and how to fix it.
 
 == Changelog ==
 
 = 1.5.0 =
 * Most content and crawlability problems now say how to fix them.
 * New "Site issues" tab: the problems of your whole site, the worst first, with links to edit the pages. It needs a site scan, which is part of the paid plans.
+* The plugin now shows the right number of scans of a free account: 100 a month.
 
 Older versions: [changelog.txt](https://plugins.svn.wordpress.org/genready/trunk/changelog.txt).

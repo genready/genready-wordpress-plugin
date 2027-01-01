@@ -207,6 +207,12 @@ final class Issues {
 			// Blocked search bots only. Blocked training bots are a choice of the owner.
 			$fix = 'robots';
 		}
+		$problem = self::line( $action['problem'] ?? '' );
+		$how     = Reports::how( $action['fix'] ?? '' );
+		if ( '' === $problem ) {
+			$problem = $how; // A tip has no problem text, so show the tip and not only its name.
+			$how     = '';
+		}
 		$severity = $action['severity'] ?? '';
 		return array(
 			'id'       => $action['id'],
@@ -214,8 +220,8 @@ final class Issues {
 			'severity' => in_array( $severity, self::SEVERITIES, true ) ? $severity : 'medium',
 			'count'    => self::number( $action['affectedPageCount'] ?? null ),
 			'exact'    => 'exact' === ( $action['confidence'] ?? '' ),
-			'problem'  => self::line( $action['problem'] ?? '' ),
-			'how'      => Reports::how( $action['fix'] ?? '' ),
+			'problem'  => $problem,
+			'how'      => $how,
 			'urls'     => array_slice( Text::strings( $action['verifyUrls'] ?? null ), 0, self::MAX_URLS ),
 			'fix'      => $fix,
 		);
