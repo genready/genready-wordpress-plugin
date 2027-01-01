@@ -80,11 +80,18 @@ class ReadmeTest extends TestCase {
 		$this->assertSame( 1, preg_match_all( '/^= \d+\.\d+\.\d+ =$/m', $this->sections()['Changelog'] ) );
 		$this->assertStringContainsString( 'https://plugins.svn.wordpress.org/genready/trunk/changelog.txt', $this->sections()['Changelog'] );
 		$old = (string) file_get_contents( dirname( __DIR__, 2 ) . '/changelog.txt' );
-		$this->assertSays( array( '= ' . GENREADY_VERSION . ' =', '= 1.4.1 =', '= 1.4.0 =', '= 1.3.1 =', '= 1.3.0 =', '= 1.2.3 =' ), $old );
+		$this->assertSays( array( '= ' . GENREADY_VERSION . ' =', '= 1.4.2 =', '= 1.4.1 =', '= 1.4.0 =', '= 1.3.1 =', '= 1.3.0 =', '= 1.2.3 =' ), $old );
 	}
 
 	public function test_the_old_promise_about_contact_is_gone(): void {
 		$this->assertStringNotContainsString( 'it contacts GenReady only when an administrator opens or uses the GenReady page, or deletes the plugin.', $this->readme() );
+	}
+
+	public function test_the_listing_names_the_fix_texts_and_the_site_issues(): void {
+		$this->assertSays( array( 'Content and crawlability problems also say how to fix them.' ), $this->sections()['Description'] );
+		$paid = $this->part( 'Fixes with GenReady Pro and Agency' );
+		$this->assertSays( array( 'once a week', '"Site issues" tab', 'You start the site scan on genready.ai.' ), $paid );
+		$this->assertSays( array( '**The "Site issues" tab**', 'asks GenReady for the last site scan', 'It sends no page content.' ), $this->sections()['External services'] );
 	}
 
 	public function test_external_services_describes_the_bot_check(): void {
