@@ -7,8 +7,7 @@ use PHPUnit\Framework\TestCase;
 
 /** The promises of readme.txt, and the limits of wordpress.org. */
 class ReadmeTest extends TestCase {
-	/** Most bytes of one section. The directory cuts a section after 2,500 words (5,000 for the answers and the changelog). */
-	const SECTION_BYTES = 10000;
+	const FILE_BYTES = 10000;
 
 	private function readme(): string {
 		return (string) file_get_contents( dirname( __DIR__, 2 ) . '/readme.txt' );
@@ -42,29 +41,46 @@ class ReadmeTest extends TestCase {
 		$this->assertStringContainsString( '= ' . GENREADY_VERSION . ' =', $this->sections()['Changelog'] );
 	}
 
-	public function test_the_listing_leads_with_the_ai_bots(): void {
-		$name  = 'GenReady – AI Bot Tracker & AI Search Readiness';
-		$short = 'See which AI bots visit your site, which ones your security plugin blocks, and what AI crawlers can read. Free, no account needed.';
+	public function test_the_listing_leads_with_scan_and_fix(): void {
+		$name  = 'GenReady – Get Cited by ChatGPT & AI Search: Scan and Optimize Your Site';
+		$short = 'Scan your pages for AI search, see what keeps ChatGPT and Perplexity from citing them, and fix it in WordPress. Free scan, no account needed.';
 		$this->assertStringStartsWith( "=== $name ===\n", $this->readme() );
 		$this->assertStringContainsString( "\n\n$short\n\n== Description ==", $this->readme() );
 		$this->assertLessThanOrEqual( 150, strlen( $short ) );
-		$this->assertStringContainsString( "\nTags: ai bots, ai crawlers, ai search, ai visibility, llms.txt\n", $this->readme() );
+		$this->assertStringContainsString( "\nTags: ai seo, ai search, chatgpt, geo, llms.txt\n", $this->readme() );
 
 		$header = (string) file_get_contents( dirname( __DIR__, 2 ) . '/genready.php' );
 		$this->assertStringContainsString( " * Plugin Name:       $name\n", $header );
 		$this->assertStringContainsString( " * Description:       $short\n", $header );
 
 		$description = $this->sections()['Description'];
-		$this->assertSays( array( '**Who visited.**', '**Who was blocked.**', '**What they can read.**', 'The bot check stays off until you turn it on.' ), $description );
-		$this->assertLessThan( strpos( $description, '= Free, no account needed =' ), strpos( $description, '= Which AI bots visit your site' ) );
+		$this->assertSays( array( '**Scan.**', '**See what is wrong.**', '**Fix it.**', '(paid plan)', 'No tool can promise a citation.' ), $description );
+		$order = array();
+		foreach ( array( '**Scan.**', '= What the scan checks =', '= Free =', '= Fixes with GenReady Pro and Agency =', '= Also included: see which AI bots visit =' ) as $part ) {
+			$order[] = strpos( $description, $part );
+		}
+		$this->assertNotContains( false, $order );
+		$sorted = $order;
+		sort( $sorted );
+		$this->assertSame( $sorted, $order );
 	}
 
-	public function test_the_screenshots_start_with_the_ai_bots_and_each_has_a_text(): void {
+	public function test_the_screenshots_start_with_the_score_and_each_has_a_text(): void {
 		preg_match_all( '/^(\d+)\. (.+)$/m', $this->sections()['Screenshots'], $found );
-		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bots visited your site', $found[2][0] );
-		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bot your site refuses', $found[2][1] );
+		$this->assertStringStartsWith( 'The AI readiness score', $found[2][0] );
+		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bots visited your site', $found[2][4] );
+		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bot your site refuses', $found[2][5] );
 		$files = glob( dirname( __DIR__, 2 ) . '/.wordpress-org/screenshot-*.png' );
 		$this->assertSame( range( 1, count( $files ) ), array_map( 'intval', $found[1] ) );
+	}
+
+	/** wordpress.org: "having a file larger than 10k may result in errors". */
+	public function test_the_file_is_below_10_kb_and_the_old_changelog_has_its_own_file(): void {
+		$this->assertLessThan( self::FILE_BYTES, strlen( $this->readme() ) );
+		$this->assertSame( 1, preg_match_all( '/^= \d+\.\d+\.\d+ =$/m', $this->sections()['Changelog'] ) );
+		$this->assertStringContainsString( 'https://plugins.svn.wordpress.org/genready/trunk/changelog.txt', $this->sections()['Changelog'] );
+		$old = (string) file_get_contents( dirname( __DIR__, 2 ) . '/changelog.txt' );
+		$this->assertSays( array( '= ' . GENREADY_VERSION . ' =', '= 1.4.1 =', '= 1.4.0 =', '= 1.3.1 =', '= 1.3.0 =', '= 1.2.3 =' ), $old );
 	}
 
 	public function test_the_old_promise_about_contact_is_gone(): void {
@@ -92,12 +108,11 @@ class ReadmeTest extends TestCase {
 	}
 
 	public function test_the_description_names_the_limits_of_the_bot_check(): void {
-		$this->assertSays( array( 'last ' . VisitStore::KEEP_DAYS . ' days', count( Catalog::BOTS ) . ' known', 'off until an administrator turns it on', 'multisite', 'The numbers can be too low on a site with a page cache.', 'your host or by Cloudflare', 'Google and Bing have no list of pages', 'Meta and ByteDance' ), $this->part( 'Which AI bots visit your site, and which ones does it refuse?' ) );
+		$this->assertSays( array( 'last ' . VisitStore::KEEP_DAYS . ' days', count( Catalog::BOTS ) . ' known', 'off until an administrator turns it on', 'multisite', 'a page cache, your host or Cloudflare', 'the numbers can be too low', 'Google and Bing have no list of pages', 'Meta and ByteDance' ), $this->part( 'Also included: see which AI bots visit' ) );
 	}
 
 	public function test_the_answers_say_what_happens_to_the_bot_check(): void {
-		$this->assertSays( array( 'mu-plugins', 'weekly download', 'counts' ), $this->part( 'What happens if I deactivate the plugin?' ) );
-		$this->assertSays( array( 'mu-plugins', 'table' ), $this->part( 'What happens if I delete the plugin?' ) );
+		$this->assertSays( array( '"AI bots" check stop', 'counts', 'mu-plugins', 'table' ), $this->part( 'What happens if I deactivate or delete the plugin?' ) );
 		$this->assertStringNotContainsString( 'Nothing is deleted.', $this->readme() );
 	}
 
@@ -106,12 +121,8 @@ class ReadmeTest extends TestCase {
 		$this->assertDoesNotMatchRegularExpression( '/ninjafirewall|jetpack|really simple|sucuri|malcare|cerber|shield|patchstack/i', $this->readme() );
 	}
 
-	public function test_no_section_is_too_long_and_no_em_dash(): void {
-		$sections = $this->sections();
-		$this->assertCount( 6, $sections );
-		foreach ( $sections as $name => $text ) {
-			$this->assertLessThan( self::SECTION_BYTES, strlen( $text ), $name );
-		}
+	public function test_six_sections_and_no_em_dash(): void {
+		$this->assertCount( 6, $this->sections() );
 		$this->assertStringNotContainsString( "\u{2014}", $this->readme() );
 	}
 }

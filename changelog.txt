@@ -1,0 +1,50 @@
+GenReady changelog
+
+= 1.4.2 =
+* New name and shorter description. The features do not change.
+
+= 1.4.1 =
+* New name and new description: the plugin page starts with the AI bots now. The features do not change.
+
+= 1.4.0 =
+* The "AI bots" tab now shows which AI bots visited your site in the last 30 days, and the pages they opened. The check stores nothing new.
+
+= 1.3.1 =
+* New screenshot of the "AI bots" tab, and the new address of the source code. The features do not change.
+
+= 1.3.0 =
+* New "AI bots" tab: see which AI and search bots your site refuses, what refuses them, and what you can change.
+* The check is off until you turn it on. While it is on, the plugin keeps daily counts in your database, adds one file to `mu-plugins`, and downloads public address lists from GenReady once a week.
+* Tested with WordPress 7.2.
+
+= 1.2.3 =
+* Readme: links to GenReady, shorter sections and a new FAQ entry about local and staging sites.
+
+= 1.2.2 =
+* The plugin explains the verification tag before you sign up or connect. The Account tab can add it back.
+* After you connect, the Overview scans any page. Recent scans show each score.
+* Screenshots for the WordPress.org plugin directory.
+
+= 1.2.1 =
+* The score and the row of smaller scores are centred, and the Content, Crawlability and Agents labels line up.
+* The text box under "How AI sees your homepage" is shorter.
+* "Fix with one click" is a button.
+
+= 1.2.0 =
+* Each fix has an Apply button. Apply checks the change and applies it in one step. Preview shows the change first.
+* Undo shows only after a fix is applied.
+* In each section of the results, failed checks come first, then warnings, then passed checks.
+* The screenshot is next to the score. The text that AI reads has its own card.
+
+= 1.1.0 =
+* The fixes are on the Overview, under the results. Each fix says what it does and lists the problems from your scan that it solves.
+* "What AI reads" shows the text with its headings, lists and links. "Show the raw text" shows the exact text.
+* The screenshot shows as soon as GenReady makes it, without a reload.
+* A scan shows a spinner and the seconds since it started.
+* The button is now "Check AI readiness", and the "Page to analyze" field is wider.
+* After the daily limit, a button opens the free account form.
+* The Connection tab is now the Account tab.
+* The plugin includes Parsedown 1.8.0 (MIT license) to format the text.
+
+= 1.0.0 =
+* First release: the score of any public page without an account, a free account in one click, connection to GenReady, and the robots.txt, llms.txt and JSON-LD fixes.

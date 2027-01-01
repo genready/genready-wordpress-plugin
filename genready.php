@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name:       GenReady – AI Bot Tracker & AI Search Readiness
+ * Plugin Name:       GenReady – Get Cited by ChatGPT & AI Search: Scan and Optimize Your Site
  * Plugin URI:        https://genready.ai/wordpress
- * Description:       See which AI bots visit your site, which ones your security plugin blocks, and what AI crawlers can read. Free, no account needed.
- * Version:           1.4.1
+ * Description:       Scan your pages for AI search, see what keeps ChatGPT and Perplexity from citing them, and fix it in WordPress. Free scan, no account needed.
+ * Version:           1.4.2
  * Requires at least: 6.5
  * Requires PHP:      7.4
  * Author:            GenReady
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'GENREADY_VERSION', '1.4.1' );
+define( 'GENREADY_VERSION', '1.4.2' );
 define( 'GENREADY_FILE', __FILE__ );
 define( 'GENREADY_DIR', __DIR__ );
 if ( ! defined( 'GENREADY_API_BASE' ) ) {
