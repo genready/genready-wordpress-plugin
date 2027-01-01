@@ -7,15 +7,20 @@ use GenReady\Admin\RecentReports;
 use GenReady\Admin\Reports;
 use GenReady\Compat\Caches;
 use GenReady\Connection\TokenStore;
+use GenReady\Editor\PageScans;
 use GenReady\Onboarding\AccountCreator;
 use GenReady\Onboarding\AnonymousScans;
 use GenReady\Onboarding\Proof;
+use GenReady\Tests\Fixtures\FakePosts;
 use GenReady\Verification\MetaTag;
 use PHPUnit\Framework\TestCase;
 
 require_once dirname( __DIR__ ) . '/fixtures/doubles.php';
+require_once dirname( __DIR__ ) . '/fixtures/FakePosts.php';
 
 class AccountCreatorTest extends TestCase {
+	use FakePosts;
+
 	const ID1    = '11111111-1111-4111-8111-111111111111';
 	const ID2    = '22222222-2222-4222-8222-222222222222';
 	const TOKEN1 = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ';
@@ -59,6 +64,7 @@ class AccountCreatorTest extends TestCase {
 		Monkey\Functions\when( 'get_current_user_id' )->justReturn( 7 );
 		Monkey\Functions\when( 'wp_cache_delete' )->justReturn( true ); // The option doubles keep no request cache.
 		Monkey\Functions\when( '__' )->returnArg( 1 );
+		$this->fake_posts();
 		$this->store  = new TokenStore();
 		$this->client = new FakeClient();
 		$this->proof  = new Proof();
@@ -154,6 +160,14 @@ class AccountCreatorTest extends TestCase {
 		$this->assertSame( array( self::ID2, self::ID1 ), array_column( $recent, 'id' ) );
 		$this->assertSame( array( 'https://example.com/pricing/', 'https://example.com/' ), array_column( $recent, 'url' ) );
 		$this->assertSame( 64, $recent[1]['score'] );
+	}
+
+	public function test_adopted_scans_belong_to_the_new_account(): void {
+		$this->scans->set_score( self::ID2, 72 );
+		$this->client->public_result = $this->success();
+		$this->creator()->create( 'owner@example.com' );
+		$last = ( new PageScans() )->latest( 5, self::DOMAIN, array() )['last'];
+		$this->assertSame( array( self::ID2, 72, null ), array( $last['id'], $last['score'], $last['problems'] ) );
 	}
 
 	public function test_no_adopted_scan_leaves_no_last_report(): void {

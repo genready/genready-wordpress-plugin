@@ -15,7 +15,7 @@ const TAB = `<section id="genready-issues">
 	<button type="button" data-genready-issues="refresh">Refresh</button>
 	<div class="genready-result" data-genready-field="result" role="status" aria-live="polite" tabindex="-1"></div>
 	<details><summary>How to fix</summary><p>Use one h1.</p></details>
-	<details data-genready-issue="issue-heading-structure"><summary>Pages</summary><div data-genready-field="pages"></div></details>
+	<details data-genready-issue="issue-heading-structure"><summary>Pages</summary><div data-genready-field="pages" role="status"></div></details>
 </section>`;
 const PAGES = {
 	value: {
@@ -59,6 +59,16 @@ async function open(page: Page, answer: Answer | (() => Promise<Answer>)) {
 }
 
 const pages = (page: Page) => page.locator('[data-genready-field="pages"]');
+
+test('a screen reader hears that the pages load and how many there are', async ({ page }) => {
+	let release = () => {};
+	await open(page, () => new Promise((resolve) => (release = () => resolve(PAGES))));
+	await page.getByText('Pages', { exact: true }).click();
+	const box = page.locator('details').getByRole('status');
+	await expect(box).toHaveText('Loading…');
+	release();
+	await expect(box).toContainText('You see 3 of about 12 pages.');
+});
 
 test('"Pages" loads the pages once, with a link to edit each page that has one', async ({ page }) => {
 	const seen = await open(page, PAGES);

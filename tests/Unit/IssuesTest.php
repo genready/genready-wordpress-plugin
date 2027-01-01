@@ -135,6 +135,15 @@ class IssuesTest extends TestCase {
 		$this->assertSame( array( 0, 'robots.txt does not allow us.', true ), array( $list['scanned_at'], $list['blocked'], $list['unchecked'] ) );
 	}
 
+	public function test_the_free_plan_cannot_start_a_site_scan(): void {
+		$this->connect();
+		foreach ( array( 'free' => false, 'pro1' => true, '' => true ) as $plan => $can ) {
+			$this->transients = array();
+			$this->answers( array( '/api/v1/usage' => '' === $plan ? new ApiError( 500, 'INTERNAL_ERROR', 'x' ) : array( 'plan' => $plan ) ) );
+			$this->assertSame( $can, $this->issues()->can_start(), "plan '$plan'" );
+		}
+	}
+
 	/** @dataProvider missing_plans */
 	public function test_a_404_says_why_there_is_no_list( string $message, string $plan, array $expected, int $calls ): void {
 		$this->connect();

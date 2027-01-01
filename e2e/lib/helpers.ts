@@ -203,6 +203,11 @@ export class Helper {
 		return this.get('/bots');
 	}
 
+	/** How many posts have a field with the score of a scan. */
+	async scanFields(): Promise<number> {
+		return (await this.get('/scan-fields')).count;
+	}
+
 	/** While on, WordPress cannot write files without a password. */
 	lockFiles(on: boolean) {
 		return this.post('/lock-files', { on });

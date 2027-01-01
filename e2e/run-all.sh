@@ -92,6 +92,8 @@ run "bots (release copy)" bots.json bots.spec.ts "${COPY[@]}" GENREADY_E2E_MOUNT
 run "bots (release copy)" bots.json bots.spec.ts "${COPY[@]}" GENREADY_E2E_MOUNT_AT=/e2e-src/genready GENREADY_E2E_PHP=7.4
 run "issues" issues.json issues.spec.ts
 run "issues" issues.json issues.spec.ts GENREADY_E2E_PHP=7.4
+run "editor" editor.json editor.spec.ts
+run "editor, WordPress 6.5" editor.json editor.spec.ts GENREADY_E2E_PHP=7.4 GENREADY_E2E_WP=6.5
 run "plugin-check (release copy)" plugin-check.json plugin-check.spec.ts "${COPY[@]}" GENREADY_E2E_PLUGIN_CHECK=1
 run "connect-key (release zip)" release.json connect-key.spec.ts "${ZIP[@]}"
 run "plugin-check (release zip)" release-plugin-check.json plugin-check.spec.ts "${ZIP[@]}" GENREADY_E2E_PLUGIN_CHECK=1

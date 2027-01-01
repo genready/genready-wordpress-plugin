@@ -5,6 +5,7 @@ use Brain\Monkey;
 use GenReady\Admin\FixCards;
 use GenReady\Admin\Rest;
 use GenReady\Api\ApiError;
+use GenReady\Editor\PageScans;
 use GenReady\Onboarding\AnonymousScans;
 use GenReady\Onboarding\PageUrl;
 
@@ -159,6 +160,15 @@ class RestOnboardingTest extends RestTestCase {
 		$this->client->public_result = report_fixture( array( 'reportId' => self::SCAN ) );
 		$this->rest()->report( new FakeRequest( array( 'scan' => self::SCAN ) ) );
 		$this->assertSame( 72, $this->scans()->all()[0]['score'] );
+	}
+
+	public function test_a_read_report_without_an_account_keeps_its_score_with_the_page(): void {
+		$this->scans()->remember( self::SCAN, 'https://example.com/pricing/', self::TOKEN );
+		$at                          = $this->scans()->all()[0]['at'];
+		$this->client->public_result = report_fixture( array( 'reportId' => self::SCAN ) );
+		$this->rest()->report( new FakeRequest( array( 'scan' => self::SCAN ) ) );
+		$field = $this->post_meta[5][ PageScans::META ];
+		$this->assertSame( array( self::SCAN, 72, $at, '' ), array( $field['id'], $field['score'], $field['at'], $field['domain'] ) );
 	}
 
 	public function test_report_uses_the_newest_scan_when_the_id_is_not_in_the_list(): void {

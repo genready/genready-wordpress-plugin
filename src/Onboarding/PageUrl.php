@@ -54,15 +54,16 @@ final class PageUrl {
 	}
 
 	/**
-	 * The name of a page in the recent list. Plain text: callers escape it.
+	 * The name of a page in a list. Plain text: callers escape it. An address with a query is not called the home
+	 * page: with "?lang=de" a plugin can show another page.
 	 *
 	 * @param string $url Page address.
 	 */
 	public static function label( string $url ): string {
-		if ( self::is_home( $url ) ) {
+		$parts = wp_parse_url( $url );
+		if ( self::is_home( $url ) && ! isset( $parts['query'] ) ) {
 			return __( 'Home page', 'genready' );
 		}
-		$parts = wp_parse_url( $url );
 		$path  = is_array( $parts ) && isset( $parts['path'] ) && '' !== $parts['path'] ? $parts['path'] : '/';
 		$query = is_array( $parts ) && isset( $parts['query'] ) && '' !== $parts['query'] ? '?' . $parts['query'] : '';
 		$text  = rawurldecode( $path . $query );
@@ -109,6 +110,19 @@ final class PageUrl {
 	public static function same_page( string $first, string $second ): bool {
 		$page = self::bare( $first );
 		return '' !== $page && self::bare( $second ) === $page;
+	}
+
+	/**
+	 * Tell whether an address is the address of a post. Another query is another page, for example a
+	 * translation (?lang=de), so unlike same_page() the query counts.
+	 *
+	 * @param string $url     Page address.
+	 * @param int    $post_id Post ID.
+	 */
+	public static function is_address_of( string $url, int $post_id ): bool {
+		$link = get_permalink( $post_id );
+		return is_string( $link ) && self::same_page( $url, $link )
+			&& (string) wp_parse_url( $url, PHP_URL_QUERY ) === (string) wp_parse_url( $link, PHP_URL_QUERY );
 	}
 
 	/**

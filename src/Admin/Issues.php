@@ -109,6 +109,13 @@ final class Issues {
 	}
 
 	/**
+	 * Whether the plan of the account has site scans. The free plan has none. True when the plan is not known.
+	 */
+	public function can_start(): bool {
+		return 'free' !== ( $this->reports->account()['plan'] ?? null );
+	}
+
+	/**
 	 * Forget the list, so the next load asks GenReady again.
 	 */
 	public function forget(): void {
@@ -243,8 +250,7 @@ final class Issues {
 		}
 		foreach ( self::REASONS as $start => $state ) {
 			if ( 0 === strpos( $message, $start ) ) {
-				$free = 'none' === $state && 'free' === ( $this->reports->account()['plan'] ?? null );
-				return array( 'state' => $free ? 'upgrade' : $state );
+				return array( 'state' => 'none' === $state && ! $this->can_start() ? 'upgrade' : $state );
 			}
 		}
 		return array(

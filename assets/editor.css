@@ -1,0 +1,138 @@
+/*
+ * GenReady in the editor. The box is 254 px wide in the classic editor and 280 px in the block editor, so
+ * everything is in one column. admin.css does not load here: the band and verdict colours are copies of it.
+ */
+
+.genready-editor {
+	overflow-wrap: anywhere;
+}
+
+/* WordPress gives .button display: inline-block, which beats the browser's [hidden] rule. */
+.genready-editor [hidden] {
+	display: none !important;
+}
+
+.genready-editor p {
+	margin: 0 0 8px;
+}
+
+.genready-editor .genready-editor__score {
+	align-items: baseline;
+	display: flex;
+	gap: 8px;
+	margin-bottom: 0;
+}
+
+.genready-editor__number {
+	font-size: 32px;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.2;
+}
+
+.genready-editor__band {
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.genready-editor .genready-band--pass { color: #047857; }
+.genready-editor .genready-band--fair { color: #b45309; }
+.genready-editor .genready-band--poor { color: #c2410c; }
+.genready-editor .genready-band--fail { color: #b91c1c; }
+
+.genready-editor__quiet {
+	color: #50575e;
+}
+
+.genready-editor .genready-editor__note {
+	border-left: 3px solid #dba617;
+	padding-left: 8px;
+}
+
+.genready-editor .button {
+	margin-bottom: 4px;
+}
+
+.genready-editor .button[aria-disabled="true"] {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.genready-editor__message--error {
+	color: #8a2424;
+}
+
+.genready-editor__spinner {
+	animation: genready-editor-turn 0.9s linear infinite;
+	border: 2px solid #c3c4c7;
+	border-radius: 50%;
+	border-top-color: #2271b1;
+	box-sizing: border-box;
+	display: inline-block;
+	height: 14px;
+	margin-right: 6px;
+	vertical-align: -2px;
+	width: 14px;
+}
+
+@keyframes genready-editor-turn {
+	to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.genready-editor__spinner { animation: none; }
+}
+
+.genready-editor summary {
+	color: #2271b1;
+	cursor: pointer;
+	width: fit-content;
+}
+
+.genready-editor summary:hover {
+	color: #135e96;
+}
+
+.genready-editor summary:focus-visible {
+	box-shadow: 0 0 0 2px #2271b1;
+	outline: 2px solid transparent;
+}
+
+.genready-editor__problems {
+	border-top: 1px solid #dcdcde;
+	margin: 8px 0;
+	padding-top: 8px;
+}
+
+.genready-editor__problems > summary {
+	font-weight: 600;
+	margin-bottom: 8px;
+}
+
+.genready-editor__problems ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.genready-editor .genready-editor__problem {
+	border-top: 1px solid #f0f0f1;
+	margin: 0;
+	padding: 8px 0;
+}
+
+.genready-editor__problem p {
+	margin: 4px 0;
+	white-space: pre-line;
+}
+
+.genready-editor__verdict {
+	border-radius: 3px;
+	display: inline-block;
+	font-size: 12px;
+	font-weight: 600;
+	margin-right: 6px;
+	padding: 1px 6px;
+}
+
+.genready-editor__verdict--fail { background: #fcf0f1; color: #8a2424; }
+.genready-editor__verdict--warn { background: #fcf9e8; color: #614200; }

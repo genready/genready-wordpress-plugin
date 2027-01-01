@@ -26,7 +26,7 @@
 		},
 		{
 			"step": "runPHP",
-			"code": "<?php require '/wordpress/wp-load.php'; update_option( 'permalink_structure', '/%postname%/' ); flush_rewrite_rules(); update_option( 'genready_settings', array( 'last_report_id' => '63720e48-6d92-4e0a-a862-a141951beb22' ) );"
+			"code": "<?php require '/wordpress/wp-load.php'; update_option( 'permalink_structure', '/%postname%/' ); flush_rewrite_rules(); update_option( 'genready_settings', array( 'last_report_id' => '63720e48-6d92-4e0a-a862-a141951beb22' ) ); $page = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Pricing' ) ); update_post_meta( $page, '_genready_scan', array( 'post' => $page, 'id' => '63720e48-6d92-4e0a-a862-a141951beb22', 'score' => 72, 'problems' => 4, 'at' => 1798452000, 'domain' => 'd1' ) );"
 		}
 	]
 }

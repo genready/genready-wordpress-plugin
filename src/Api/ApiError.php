@@ -27,7 +27,8 @@ final class ApiError {
 	 */
 	public $code;
 	/**
-	 * Message from the server. It is not shown, except for UNSAFE_MERGE.
+	 * Message from the server. Only three places show it: user_message() for UNSAFE_MERGE, Issues::without_list()
+	 * for a site without a list of problems, and Reports::state_for_error() for a scan that failed.
 	 *
 	 * @var string
 	 */

@@ -8,6 +8,7 @@ use GenReady\Admin\Reports;
 use GenReady\Api\ApiError;
 use GenReady\Compat\SeoPlugins;
 use GenReady\Connection\OAuth;
+use GenReady\Editor\PageScans;
 use GenReady\Fixes\JsonLdFix;
 use GenReady\Fixes\LlmsTxtFix;
 use GenReady\Fixes\RobotsFix;
@@ -283,6 +284,28 @@ class RestTest extends RestTestCase {
 		$this->assertSame( array( 'GET', '/api/v1/reports/' . self::OLDER_ID, null ), $this->client->requests[0] );
 		$scores = array_column( ( new RecentReports() )->all(), 'score', 'id' );
 		$this->assertSame( array( self::REPORT_ID => null, self::OLDER_ID => 72 ), $scores );
+	}
+
+	// Review Focus 4: the time is the start of the scan, so a change while the scan runs counts as a change after it.
+	public function test_a_read_report_keeps_its_score_with_the_page(): void {
+		$this->connect();
+		$this->options['genready_settings']     = array( 'last_report_id' => self::REPORT_ID, 'reports_domain' => 'd1' );
+		$this->options[ RecentReports::OPTION ] = array( array( 'id' => self::REPORT_ID, 'url' => 'https://example.com/pricing/', 'at' => 1000, 'score' => null ) );
+		$this->client->request_result           = report_fixture();
+		$report                                 = $this->rest()->report( new FakeRequest() )['report'];
+		$this->assertGreaterThan( 1000, $report['scanned_at'] );
+		$this->assertSame(
+			array( 'post' => 5, 'id' => self::REPORT_ID, 'score' => 72, 'problems' => count( PageScans::problems( $report ) ), 'at' => 1000, 'domain' => 'd1' ),
+			$this->post_meta[5][ PageScans::META ]
+		);
+	}
+
+	public function test_a_report_from_before_the_list_uses_the_time_of_the_report(): void {
+		$this->connect();
+		$this->options['genready_settings'] = array( 'last_report_id' => self::REPORT_ID, 'reports_domain' => 'd1' );
+		$this->client->request_result       = report_fixture( array( 'url' => 'https://example.com/pricing/' ) );
+		$report                             = $this->rest()->report( new FakeRequest() )['report'];
+		$this->assertSame( $report['scanned_at'], $this->post_meta[5][ PageScans::META ]['at'] );
 	}
 
 	public function test_report_with_a_connection_opens_the_last_scan_for_an_id_outside_the_list(): void {

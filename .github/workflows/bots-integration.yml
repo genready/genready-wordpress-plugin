@@ -1,6 +1,6 @@
-# Tests of the check for refused bots (src/Bots/), and of the tab "Site issues" on a real WordPress.
+# Tests of the check for refused bots (src/Bots/), and of the tab "Site issues" and the editors on a real WordPress.
 #
-# browser: the tab in WordPress Playground, with the specs in e2e/. No GenReady server, so the parts that need a
+# browser: the screens in WordPress Playground, with the specs in e2e/. No GenReady server, so the parts that need a
 #          connected site are left out (GENREADY_E2E_SERVER=0). e2e/run-all.sh runs them all.
 # sites:   real sites with Apache, MySQL and security plugins, see tests/integration/run.sh and checks.tsv there.
 # summary: one table. It is red when a "gate" failed or gave no result. Other checks are shown and stop nothing.
@@ -14,6 +14,7 @@ on:
     paths: &paths
       - src/Bots/**
       - src/Admin/**
+      - src/Editor/**
       - src/Onboarding/PageUrl.php
       - assets/**
       - data/bot-lists.json
@@ -48,6 +49,9 @@ jobs:
           - { name: 'bots, PHP 7.4', blueprint: bots, spec: bots, php: '7.4', mount: /e2e-src/genready }
           - { name: issues, blueprint: issues, spec: issues, php: '8.3' }
           - { name: 'issues, PHP 7.4', blueprint: issues, spec: issues, php: '7.4' }
+          - { name: editor, blueprint: editor, spec: editor, php: '8.3' }
+          # The oldest versions that the plugin works with.
+          - { name: 'editor, WordPress 6.5', blueprint: editor, spec: editor, php: '7.4', wp: '6.5' }
           - { name: uninstall, blueprint: uninstall, spec: uninstall, php: '8.3', mount: /e2e-src/genready }
           - { name: no-frontend-tracking, blueprint: base, spec: no-frontend-tracking, php: '8.3' }
           - { name: multisite, blueprint: multisite, spec: multisite, php: '8.3', multisite: '1', url: 'http://127.0.0.1' }
@@ -66,10 +70,17 @@ jobs:
           SPEC: ${{ matrix.spec }}
           GENREADY_E2E_SERVER: '0'
           GENREADY_E2E_PHP: ${{ matrix.php }}
+          GENREADY_E2E_WP: ${{ matrix.wp }}
           GENREADY_E2E_PLUGIN_DIR: ${{ runner.temp }}/dist/genready
           GENREADY_E2E_MOUNT_AT: ${{ matrix.mount }}
           GENREADY_E2E_MULTISITE: ${{ matrix.multisite }}
           GENREADY_E2E_SITE_URL: ${{ matrix.url }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.name == 'editor'
+        with:
+          name: editor-picture
+          path: e2e/test-results/editor.png
+          retention-days: 1
       - name: The end of the Playground log
         if: failure()
         run: tail -n 60 e2e/test-results/playground-*.log | php tests/integration/check.php clean

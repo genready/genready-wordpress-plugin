@@ -11,6 +11,7 @@ use GenReady\Api\ApiError;
 use GenReady\Api\Client;
 use GenReady\Connection\SiteSetup;
 use GenReady\Connection\TokenStore;
+use GenReady\Editor\PageScans;
 use GenReady\Onboarding\AnonymousScans;
 use GenReady\Support\Text;
 
@@ -76,6 +77,12 @@ class Reports {
 	 * @var RecentReports
 	 */
 	private $recent;
+	/**
+	 * The scores that stay with their pages.
+	 *
+	 * @var PageScans
+	 */
+	private $pages;
 
 	/**
 	 * Build the reader.
@@ -84,12 +91,14 @@ class Reports {
 	 * @param Client              $client API client.
 	 * @param AnonymousScans|null $scans  Scans made without an account.
 	 * @param RecentReports|null  $recent Scans made with a connection. Null means the stored list.
+	 * @param PageScans|null      $pages  The scores that stay with their pages. Null means the stored ones.
 	 */
-	public function __construct( TokenStore $store, Client $client, ?AnonymousScans $scans = null, ?RecentReports $recent = null ) {
+	public function __construct( TokenStore $store, Client $client, ?AnonymousScans $scans = null, ?RecentReports $recent = null, ?PageScans $pages = null ) {
 		$this->store  = $store;
 		$this->client = $client;
 		$this->scans  = $scans;
 		$this->recent = $recent ?? new RecentReports();
+		$this->pages  = $pages ?? new PageScans();
 	}
 
 	/**
@@ -283,8 +292,34 @@ class Reports {
 	}
 
 	/**
-	 * Keep the score of a read report in the recent list. The last scan of a
-	 * site that scanned before the list existed joins it as the oldest entry.
+	 * The state of one scan for the editor. With a connection also for a scan that left the recent list: the
+	 * page keeps its ID (PageScans). Such a read changes neither the list nor the last scan.
+	 *
+	 * @param string $id Report ID, in lower case.
+	 * @return array|ApiError See state().
+	 */
+	public function page_report( string $id ) {
+		$gone = array(
+			'state'   => 'gone',
+			'message' => __( 'This scan is no longer available. Check the page again.', 'genready' ),
+		);
+		if ( null !== $this->scans && null === $this->store->load() ) {
+			return in_array( $id, array_column( $this->scans->all(), 'id' ), true ) ? $this->anonymous_state( $id ) : $gone;
+		}
+		$this->claim();
+		if ( $this->recent->has( $id ) || strtolower( $this->last_report_id() ) === $id ) {
+			return $this->state( $id );
+		}
+		$result = $this->client->request( 'GET', '/api/v1/reports/' . $id );
+		if ( $result instanceof ApiError ) {
+			return 404 === $result->status ? $gone : $this->state_for_error( $result );
+		}
+		return $this->complete( $id, $result, false );
+	}
+
+	/**
+	 * Keep the score of a read report in the recent list and with its page. The last scan of a
+	 * site that scanned before the list existed joins the list as the oldest entry.
 	 *
 	 * @param string $id    Report ID.
 	 * @param array  $state The report state.
@@ -296,10 +331,30 @@ class Reports {
 		$score = (int) $state['report']['overall'];
 		if ( $this->recent->has( $id ) ) {
 			$this->recent->set_score( $id, $score );
+		} else {
+			$url = (string) ( $state['report']['url'] ?? '' );
+			$this->recent->append( $id, '' !== $url ? $url : (string) $this->cached_url(), (int) ( $state['report']['scanned_at'] ?? 0 ), $score );
+		}
+		$this->keep_with_page( $id, $state['report'], $this->recent->all() );
+	}
+
+	/**
+	 * Keep the score of a read report with its page, for the editor. The time is the start of the scan from
+	 * the list: a change of the page while the scan runs is then a change after the scan.
+	 *
+	 * @param string  $id     Report ID.
+	 * @param array   $report Trimmed report.
+	 * @param array[] $recent The recent list with this report.
+	 */
+	private function keep_with_page( string $id, array $report, array $recent ): void {
+		$entry = array_column( $recent, null, 'id' )[ $id ] ?? null;
+		if ( null === $entry ) {
 			return;
 		}
-		$url = (string) ( $state['report']['url'] ?? '' );
-		$this->recent->append( $id, '' !== $url ? $url : (string) $this->cached_url(), (int) ( $state['report']['scanned_at'] ?? 0 ), $score );
+		$connection = $this->store->load();
+		$domain     = is_array( $connection ) ? (string) ( $connection['domain_id'] ?? '' ) : '';
+		$at         = $entry['at'] > 0 ? $entry['at'] : (int) ( $report['scanned_at'] ?? 0 );
+		$this->pages->remember( $entry['url'], $id, (int) $report['overall'], $at, $domain, count( PageScans::problems( $report ) ) );
 	}
 
 	/**
@@ -338,6 +393,7 @@ class Reports {
 		$state = $this->complete( $id, $result );
 		if ( isset( $state['report']['overall'] ) ) {
 			$this->scans->set_score( $id, (int) $state['report']['overall'] );
+			$this->keep_with_page( $id, $state['report'], $this->scans->all() );
 		}
 		return $state + array( 'scan_id' => $id );
 	}

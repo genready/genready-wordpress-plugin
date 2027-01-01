@@ -18,16 +18,20 @@ use GenReady\Onboarding\AccountCreator;
 use GenReady\Onboarding\AnonymousScans;
 use GenReady\Onboarding\Proof;
 use GenReady\Verification\MetaTag;
+use GenReady\Tests\Fixtures\FakePosts;
 use PHPUnit\Framework\TestCase;
 
 require_once dirname( __DIR__ ) . '/fixtures/doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/fix-doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/rest-doubles.php';
+require_once dirname( __DIR__ ) . '/fixtures/FakePosts.php';
 
 /**
  * Shared setUp and helpers of the Rest tests.
  */
 abstract class RestTestCase extends TestCase {
+	use FakePosts;
+
 	const REPORT_ID = '11111111-2222-3333-4444-555555555555';
 	const BASE      = "User-agent: *\nDisallow: /wp-admin/\n";
 
@@ -84,6 +88,7 @@ abstract class RestTestCase extends TestCase {
 		Monkey\Functions\when( 'sanitize_email' )->alias( function ( $e ) { return trim( (string) $e ); } );
 		Monkey\Functions\when( 'is_email' )->alias( function ( $e ) { return false !== filter_var( $e, FILTER_VALIDATE_EMAIL ) ? $e : false; } );
 		$this->options['time_format'] = 'H:i';
+		$this->fake_posts();
 		$this->store  = new TokenStore();
 		$this->client = new FakeClient();
 		$this->files  = new MemoryFiles();

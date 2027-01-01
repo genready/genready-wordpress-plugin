@@ -26,6 +26,7 @@ test('delete the plugin on the Plugins screen: options, bot counts and must-use 
 	expect(bots).toMatchObject({ file: true, table: true, event: true });
 	expect(bots.rows).toHaveLength(1);
 	expect(await tools.options('genready')).toEqual(expect.arrayContaining(['genready_bot_lists', 'genready_bots_on', 'genready_bots_on_purpose', 'genready_settings']));
+	expect(await tools.scanFields(), 'the score of a page stays with the page').toBe(1);
 	// The onboarding options and the pause transient go too (spec 9.3).
 	await tools.storeScan('11111111-1111-4111-8111-111111111111', 'http://127.0.0.1:9411/', 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ');
 	await tools.setOption('genready_proof', { id: 'a'.repeat(32), secret: 'b'.repeat(64), created: 1 });
@@ -55,6 +56,7 @@ test('delete the plugin on the Plugins screen: options, bot counts and must-use 
 	expect(await after.options('genready')).toEqual([]);
 	expect(await after.options('_transient_genready')).toEqual([]);
 	expect(await after.options('_transient_timeout_genready')).toEqual([]);
+	expect(await after.scanFields()).toBe(0);
 	expect(await after.bots()).toEqual({ file: false, table: false, columns: [], rows: [], event: false });
 	expect(await after.readFile('robots.txt')).toBe(ORIGINAL);
 	expect(await (await page.request.get('/robots.txt')).text()).toBe(ORIGINAL);

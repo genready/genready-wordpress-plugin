@@ -215,7 +215,7 @@ final class Page {
 	 *
 	 * @param string $file Path from the plugin folder.
 	 */
-	private static function asset_version( string $file ): string {
+	public static function asset_version( string $file ): string {
 		$path = dirname( GENREADY_FILE ) . '/' . $file;
 		$time = is_readable( $path ) ? filemtime( $path ) : false;
 		return false === $time ? GENREADY_VERSION : GENREADY_VERSION . '.' . $time;
@@ -322,7 +322,8 @@ final class Page {
 	 */
 	private function view_data( string $tab, bool $connected ): array {
 		if ( 'issues' === $tab ) {
-			return array( 'data' => $this->issues->data() );
+			$data = $this->issues->data();
+			return array( 'data' => 'list' === $data['state'] ? $data + array( 'can_start' => $this->issues->can_start() ) : $data );
 		}
 		if ( 'bots' === $tab ) {
 			return array(

@@ -5,6 +5,7 @@
 #
 # Environment:
 #   GENREADY_E2E_PHP           PHP version for Playground (default 8.3)
+#   GENREADY_E2E_WP            WordPress version, for example 6.5 (default latest)
 #   GENREADY_E2E_PLUGIN_DIR    plugin folder to mount (default: this repo)
 #   GENREADY_E2E_MOUNT_AT      where the plugin folder is mounted (default /wordpress/wp-content/plugins/genready)
 #   GENREADY_E2E_SEO           yoast | rankmath | aioseo | none (passed to the specs, default none)
@@ -29,6 +30,7 @@ ROOT=$(cd "$E2E_DIR/.." && pwd)
 BLUEPRINT=${1:?usage: run.sh <blueprint.json> [playwright args]}
 shift
 PHP_VERSION=${GENREADY_E2E_PHP:-8.3}
+WP_VERSION=${GENREADY_E2E_WP:-latest}
 PLUGIN_DIR=${GENREADY_E2E_PLUGIN_DIR:-$ROOT}
 MOUNT_AT=${GENREADY_E2E_MOUNT_AT:-/wordpress/wp-content/plugins/genready}
 PORT=9411
@@ -38,15 +40,15 @@ mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/playground-$(basename "$BLUEPRINT" .json).log"
 
 # Playground CLI 3.1.57 ignores --php for a blueprint file and uses the blueprint's preferredVersions
-# (default PHP 8.5), so the PHP version goes into a copy of the blueprint.
+# (default PHP 8.5), so both versions go into a copy of the blueprint.
 EFFECTIVE="$LOG_DIR/blueprint-$(basename "$BLUEPRINT")"
 node -e '
 const fs = require("fs");
-const [src, dst, php] = process.argv.slice(1);
+const [src, dst, php, wp] = process.argv.slice(1);
 const blueprint = JSON.parse(fs.readFileSync(src, "utf8"));
-blueprint.preferredVersions = { wp: "latest", ...(blueprint.preferredVersions || {}), php };
+blueprint.preferredVersions = { ...(blueprint.preferredVersions || {}), wp, php };
 fs.writeFileSync(dst, JSON.stringify(blueprint, null, "\t"));
-' "$BLUEPRINT" "$EFFECTIVE" "$PHP_VERSION"
+' "$BLUEPRINT" "$EFFECTIVE" "$PHP_VERSION" "$WP_VERSION"
 
 # shellcheck source=lib/host-check.sh
 . "$E2E_DIR/lib/host-check.sh"
@@ -117,7 +119,7 @@ MU_DIR=$(mktemp -d "$LOG_DIR/mu-plugins-XXXXXX")
 cp "$E2E_DIR/mu-plugins/"*.php "$MU_DIR/"
 
 setsid npx -y @wp-playground/cli@3.1.57 server \
-	--port="$PORT" --php="$PHP_VERSION" --wp=latest --workers="${GENREADY_E2E_WORKERS:-1}" \
+	--port="$PORT" --php="$PHP_VERSION" --wp="$WP_VERSION" --workers="${GENREADY_E2E_WORKERS:-1}" \
 	${GENREADY_E2E_SITE_URL:+--site-url="$GENREADY_E2E_SITE_URL"} \
 	--mount="$PLUGIN_DIR:$MOUNT_AT" \
 	--mount="$MU_DIR:/wordpress/wp-content/mu-plugins" \

@@ -23,9 +23,11 @@ require_once dirname( __DIR__ ) . '/fixtures/fix-doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/fix-plan.php';
 require_once dirname( __DIR__ ) . '/fixtures/rest-doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/bots-screen.php';
+require_once dirname( __DIR__ ) . '/fixtures/FakePosts.php';
 
 class PageTest extends TestCase {
 	use BotsScreen;
+	use \GenReady\Tests\Fixtures\FakePosts;
 
 	/** @var int How often the page read the data of the tab "AI bots". */
 	private $bots_reads = 0;
@@ -54,6 +56,7 @@ class PageTest extends TestCase {
 		parent::setUp();
 		Monkey\setUp();
 		Monkey\Functions\when( 'wp_kses' )->returnArg( 1 );
+		$this->fake_posts();
 		$this->options    = array();
 		$this->transients = array();
 		$this->scripts    = array();
@@ -639,9 +642,13 @@ class PageTest extends TestCase {
 		$this->assertStringNotContainsString( 'fix-plan', implode( ' ', array_column( $this->client->requests, 1 ) ) );
 		$this->client->requests = array();
 		$html                   = $this->render( array( 'tab' => 'issues' ), true );
-		$this->assertSame( array( '/api/v1/domains/d1/fix-plan' ), array_column( $this->client->requests, 1 ) );
+		$this->assertSame( '/api/v1/domains/d1/fix-plan', $this->client->requests[0][1] );
 		$this->assertContains( 'genready-issues', $this->scripts );
 		$this->assertStringContainsString( 'Heading Structure', $html );
+		$this->assertStringContainsString( 'Start a new site scan', $html );
+
+		$this->transients['genready_account_cache'] = array( 'plan' => 'free' );
+		$this->assertStringNotContainsString( 'Start a new site scan', $this->render( array( 'tab' => 'issues' ), true ) );
 	}
 
 	public function test_plugins_notice_hides_after_a_stored_scan(): void {
