@@ -285,6 +285,7 @@ final class Rest {
 		$this->reports->forget_cache();
 		$this->reports->forget_account();
 		$this->scans->clear();
+		delete_transient( Issues::CACHE );
 		foreach ( FixCards::KINDS as $kind ) {
 			delete_transient( $this->preview_key( $kind ) );
 		}
