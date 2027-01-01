@@ -32,6 +32,8 @@ class Reports {
 	const UUID = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
 	/** Longest reason text shown for one check. */
 	const MAX_REASON = 500;
+	/** Longest "How to fix" text. */
+	const MAX_HOW = 1000;
 	/** Checks that a fix card solves, by detail key. */
 	const FIX_FOR = array(
 		'robots_txt'           => 'robots',
@@ -472,7 +474,7 @@ class Reports {
 	 * @param array $data The `data` of a complete report.
 	 * @return array id, url, scanned_at (Unix time or 0), overall, content, crawlability, band,
 	 *               agents (array( 'detected', 'bonus' ) or null), sections (content, crawlability,
-	 *               agents: lists of array( 'name', 'verdict', 'reason', 'fix' )), ai_view
+	 *               agents: lists of array( 'name', 'verdict', 'reason', 'how', 'fix' )), ai_view
 	 *               (markdown, truncated, screenshot, gap) and report_link.
 	 */
 	public static function summarize( array $data ): array {
@@ -553,7 +555,7 @@ class Reports {
 		$problems = array();
 		foreach ( is_array( $checklist ) ? $checklist : array() as $item ) {
 			if ( is_array( $item ) && is_string( $item['metric'] ?? null ) && is_string( $item['problem'] ?? null ) && ! isset( $problems[ $item['metric'] ] ) ) {
-				$problems[ $item['metric'] ] = $item['problem'];
+				$problems[ $item['metric'] ] = $item;
 			}
 		}
 		$sections = array(
@@ -569,12 +571,12 @@ class Reports {
 			$key      = (string) $key;
 			$name     = is_string( $detail['name'] ?? null ) ? $detail['name'] : $key;
 			$verdict  = self::verdict( $detail['verdict'] ?? '' );
-			$reason   = $problems[ $name ] ?? ( is_string( $detail['description'] ?? null ) ? $detail['description'] : '' );
+			$reason   = $problems[ $name ]['problem'] ?? ( is_string( $detail['description'] ?? null ) ? $detail['description'] : '' );
 			$category = $detail['category'] ?? null;
 			if ( 'content' !== $category && 'crawlability' !== $category ) {
 				$category = in_array( $key, self::CRAWLABILITY_KEYS, true ) ? 'crawlability' : 'content';
 			}
-			$sections[ $category ][] = self::check( $name, $verdict, $reason, $key );
+			$sections[ $category ][] = self::check( $name, $verdict, $reason, $key, self::how( $problems[ $name ]['fix'] ?? '' ) );
 		}
 		$standards = is_array( $scores['agentReadiness']['standards'] ?? null ) ? $scores['agentReadiness']['standards'] : array();
 		foreach ( $standards as $key => $standard ) {
@@ -628,14 +630,26 @@ class Reports {
 	 * @param string $verdict pass, warn or fail.
 	 * @param string $reason  One-line reason from the server.
 	 * @param string $key     Detail key.
+	 * @param string $how     How to fix the problem, from how(), or ''.
 	 */
-	private static function check( string $name, string $verdict, string $reason, string $key ): array {
+	private static function check( string $name, string $verdict, string $reason, string $key, string $how = '' ): array {
 		return array(
 			'name'    => Text::cap( wp_strip_all_tags( $name ), 120 ),
 			'verdict' => $verdict,
 			'reason'  => Text::cap( (string) preg_replace( '/\s+/u', ' ', $reason ), self::MAX_REASON ),
+			'how'     => 'pass' === $verdict ? '' : $how,
 			'fix'     => 'pass' !== $verdict && isset( self::FIX_FOR[ $key ] ) ? self::FIX_FOR[ $key ] : null,
 		);
+	}
+
+	/**
+	 * A "How to fix" text of the server as plain text with its line breaks. Tags stay, because a text can
+	 * name one ("Use one <h1>"). Callers escape it.
+	 *
+	 * @param mixed $text The fix of a checklist item or of a site problem.
+	 */
+	public static function how( $text ): string {
+		return is_string( $text ) ? Text::cap( trim( $text ), self::MAX_HOW ) : '';
 	}
 
 	/**

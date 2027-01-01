@@ -205,6 +205,13 @@
 	color: var(--genready-muted);
 }
 
+.genready-how p {
+	margin: 4px 0 0;
+	max-width: 70ch;
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
 .genready-verdict {
 	border-radius: 3px;
 	font-size: 12px;
@@ -608,16 +615,19 @@
 	overflow-wrap: anywhere;
 }
 
+.genready-how summary,
 .genready-bots summary {
 	color: #2271b1;
 	cursor: pointer;
 	width: fit-content;
 }
 
+.genready-how summary:hover,
 .genready-bots summary:hover {
 	color: #135e96;
 }
 
+.genready-how summary:focus-visible,
 .genready-bots summary:focus-visible,
 .genready-bots__confirm:focus-visible {
 	box-shadow: 0 0 0 2px #2271b1;

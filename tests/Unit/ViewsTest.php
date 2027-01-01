@@ -76,6 +76,56 @@ class ViewsTest extends TestCase {
 		$this->assertStringContainsString( 'https://genready.ai/report/11111111-2222-3333-4444-555555555555', $html );
 	}
 
+	private function overview( array $report ): string {
+		return Page::view( 'overview', array( 'connected' => true, 'state' => array( 'state' => 'complete', 'report' => $report ) ) );
+	}
+
+	public function test_a_problem_says_how_to_fix_it(): void {
+		$fixture                           = report_fixture();
+		$fixture['fixChecklist'][0]['fix'] = "Add one <h1>.\nThen scan again.";
+		$html                              = $this->overview( Reports::summarize( $fixture ) );
+		$this->assert_safe( $html );
+		$this->assertSame( 1, substr_count( $html, '<details class="genready-how">' ), 'one line, for the one problem with a fix text' );
+		$this->assertStringContainsString( '<summary>How to fix</summary>', $html );
+		$this->assertStringContainsString( "Add one &lt;h1&gt;.\nThen scan again.", $html );
+	}
+
+	public function test_a_passed_check_and_a_check_without_a_fix_text_have_no_line(): void {
+		$fixture                 = report_fixture();
+		$fixture['fixChecklist'] = array(
+			array( 'metric' => 'Facts & Details', 'problem' => 'P', 'fix' => 'F' ), // This check passes.
+			array( 'metric' => 'Schema Markup', 'problem' => 'P', 'fix' => '' ),
+		);
+		$this->assertStringNotContainsString( 'genready-how', $this->overview( Reports::summarize( $fixture ) ) );
+	}
+
+	public function test_the_fix_text_belongs_to_the_shown_problem_and_has_a_limit(): void {
+		$fixture                 = report_fixture();
+		$fixture['fixChecklist'] = array(
+			array( 'metric' => 'Schema Markup', 'problem' => 'First', 'fix' => str_repeat( 'a', 1200 ) ),
+			array( 'metric' => 'Schema Markup', 'problem' => 'Second', 'fix' => 'Second fix' ),
+		);
+		$checks = array_column( Reports::summarize( $fixture )['sections']['content'], null, 'name' );
+		$this->assertSame( 'First', $checks['Schema Markup']['reason'] );
+		$this->assertSame( str_repeat( 'a', 1000 ), $checks['Schema Markup']['how'] );
+	}
+
+	public function test_a_fix_text_of_the_wrong_type_gives_no_line(): void {
+		$this->assertSame( array( '', '', 'A' ), array( Reports::how( null ), Reports::how( array( 'x' ) ), Reports::how( " A\n" ) ) );
+	}
+
+	public function test_a_report_that_an_older_version_cached_still_shows(): void {
+		$report = Reports::summarize( report_fixture() );
+		foreach ( $report['sections'] as $name => $checks ) {
+			foreach ( array_keys( $checks ) as $i ) {
+				unset( $report['sections'][ $name ][ $i ]['how'] );
+			}
+		}
+		$html = $this->overview( $report );
+		$this->assertStringContainsString( 'genready-check__reason', $html );
+		$this->assertStringNotContainsString( 'genready-how', $html );
+	}
+
 	public function test_overview_drops_a_screenshot_url_that_is_not_http(): void {
 		$fixture                            = report_fixture();
 		$fixture['aiView']['screenshotUrl'] = 'javascript:alert(1)';

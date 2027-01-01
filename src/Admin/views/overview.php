@@ -213,12 +213,15 @@ $sections   = array(
 					<?php $verdict = isset( $verdicts[ $check['verdict'] ?? '' ] ) ? $check['verdict'] : 'warn'; ?>
 					<li class="<?php echo esc_attr( 'genready-check genready-check--' . $verdict ); ?>">
 						<span class="genready-verdict"><?php echo esc_html( $verdicts[ $verdict ] ); ?></span>
-						<span class="genready-check__body">
+						<div class="genready-check__body">
 							<strong><?php echo esc_html( (string) ( $check['name'] ?? '' ) ); ?></strong>
 							<?php if ( '' !== (string) ( $check['reason'] ?? '' ) ) : ?>
 								<span class="genready-check__reason"><?php echo esc_html( (string) $check['reason'] ); ?></span>
 							<?php endif; ?>
-						</span>
+							<?php if ( '' !== (string) ( $check['how'] ?? '' ) ) : ?>
+								<details class="genready-how"><summary><?php esc_html_e( 'How to fix', 'genready' ); ?></summary><p><?php echo esc_html( (string) $check['how'] ); ?></p></details>
+							<?php endif; ?>
+						</div>
 						<?php if ( $latest && in_array( $check['fix'] ?? null, array( 'robots', 'llms', 'jsonld' ), true ) ) : ?>
 							<a class="button genready-check__fix" href="<?php echo esc_attr( '#genready-' . $check['fix'] ); ?>"><?php esc_html_e( 'Fix with one click', 'genready' ); ?></a>
 						<?php endif; ?>
