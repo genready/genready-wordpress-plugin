@@ -7,13 +7,16 @@ use GenReady\Admin\BotsRest;
 use GenReady\Admin\Rest;
 use GenReady\Bots\Check;
 use GenReady\Bots\EarlyFile;
+use GenReady\Bots\VisitStore;
 use GenReady\Tests\Fixtures\FakeCheck;
+use GenReady\Tests\Fixtures\RecordingWpdb;
 use GenReady\Tests\Unit\FakeRequest;
 use PHPUnit\Framework\TestCase;
 
 require_once dirname( __DIR__, 2 ) . '/fixtures/doubles.php';
 require_once dirname( __DIR__, 2 ) . '/fixtures/rest-doubles.php';
 require_once dirname( __DIR__, 2 ) . '/fixtures/report-doubles.php';
+require_once dirname( __DIR__, 2 ) . '/fixtures/RecordingWpdb.php';
 
 /** The switch without a table: it notes the calls. */
 class SwitchCheck extends FakeCheck {
@@ -53,6 +56,8 @@ class BotsRestTest extends TestCase {
 	private $check;
 	/** @var StateFile */
 	private $file;
+	/** @var RecordingWpdb */
+	private $db;
 	/** @var array */
 	private $options = array();
 	/** @var array Third argument of update_option(). */
@@ -67,7 +72,12 @@ class BotsRestTest extends TestCase {
 		Monkey\setUp();
 		$this->check = new SwitchCheck();
 		$this->file  = new StateFile();
+		$this->db    = new RecordingWpdb();
+		$GLOBALS['wpdb'] = $this->db; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- test double.
 		Functions\when( '__' )->returnArg( 1 );
+		Functions\when( '_n' )->alias( function ( $one, $many, $count ) { return 1 === $count ? $one : $many; } );
+		Functions\when( 'number_format_i18n' )->alias( 'number_format' );
+		Functions\when( 'human_time_diff' )->alias( function ( $from, $to ) { return round( ( $to - $from ) / 3600 ) . ' hours'; } );
 		Functions\when( 'is_multisite' )->alias( function () { return $this->multisite; } );
 		Functions\when( 'get_option' )->alias( function ( $name, $fallback = false ) { return $this->options[ $name ] ?? $fallback; } );
 		Functions\when( 'update_option' )->alias(
@@ -82,12 +92,13 @@ class BotsRestTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
+		unset( $GLOBALS['wpdb'] );
 		Monkey\tearDown();
 		parent::tearDown();
 	}
 
 	private function rest(): BotsRest {
-		return new BotsRest( $this->check, $this->file );
+		return new BotsRest( $this->check, $this->file, new VisitStore() );
 	}
 
 	private function purpose( $key, bool $on = true ) {
@@ -100,13 +111,12 @@ class BotsRestTest extends TestCase {
 		$this->assertSame( 400, $result->get_error_data()['status'] );
 	}
 
-	public function test_all_routes_are_post_and_need_manage_options(): void {
+	public function test_all_routes_need_manage_options_and_only_the_pages_are_read_with_get(): void {
 		$routes = array();
 		Functions\when( 'register_rest_route' )->alias( function ( $ns, $path, $route ) use ( &$routes ) { $routes[ $ns . $path ] = $route; } );
 		$this->rest()->register();
-		$this->assertSame( array( 'genready/v1/bots/on', 'genready/v1/bots/off', 'genready/v1/bots/purpose' ), array_keys( $routes ) );
+		$this->assertSame( array( 'genready/v1/bots/on' => 'POST', 'genready/v1/bots/off' => 'POST', 'genready/v1/bots/purpose' => 'POST', 'genready/v1/bots/pages' => 'GET' ), array_map( function ( $route ) { return $route['methods']; }, $routes ) );
 		foreach ( $routes as $route ) {
-			$this->assertSame( 'POST', $route['methods'] );
 			$this->assertSame( array( Rest::class, 'permission' ), $route['permission_callback'] );
 			$this->assertTrue( is_callable( $route['callback'] ) );
 			foreach ( array( true, false ) as $allowed ) {
@@ -116,6 +126,61 @@ class BotsRestTest extends TestCase {
 		}
 		$this->assertTrue( $routes['genready/v1/bots/purpose']['args']['key']['required'] );
 		$this->assertTrue( $routes['genready/v1/bots/purpose']['args']['on']['required'] );
+		$this->assertTrue( $routes['genready/v1/bots/pages']['args']['bot']['required'] );
+	}
+
+	private function pages( array $params ) {
+		return $this->rest()->pages( new FakeRequest( $params ) );
+	}
+
+	public function test_pages_gives_the_newest_20_pages_as_text(): void {
+		$this->db->results  = array( array( 'path' => '/a/', 'outcome' => 'not_found', 'status' => '404', 'visits' => '3', 'last_at' => (string) ( time() - 7200 ) ) );
+		$this->db->day_rows = 4;
+		$first_day          = gmdate( 'Y-m-d', time() - 29 * 86400 );
+		$result             = $this->pages( array( 'bot' => 'GPTBot' ) );
+		$this->assertStringContainsString( "WHERE bot = 'GPTBot' AND day >= '" . $first_day . "'", $this->db->statements[0] );
+		$this->assertStringEndsWith( 'LIMIT 21', $this->db->statements[0], 'One more tells if the list ends early.' );
+		$this->assertSame(
+			array(
+				'pages' => array( array( 'page' => '/a/', 'last' => 'Last visit: 2 hours ago', 'seen' => '3 visits seen', 'answer' => 'the page does not exist (error 404: not found)' ) ),
+				'note'  => 'For 4 visits we did not store the page.',
+			),
+			$result
+		);
+	}
+
+	public function test_pages_say_when_the_bot_opened_more_than_20(): void {
+		$row                = array( 'path' => '/a/', 'outcome' => 'read', 'status' => '200', 'visits' => '1', 'last_at' => '1798300000' );
+		$this->db->results  = array_fill( 0, 21, $row );
+		$this->db->day_rows = 1;
+		$result             = $this->pages( array( 'bot' => 'GPTBot' ) );
+		$this->assertCount( 20, $result['pages'] );
+		$this->assertSame( 'These are the 20 newest pages. The bot opened more. For 1 visit we did not store the page.', $result['note'] );
+		$this->db->results  = array_fill( 0, 20, $row );
+		$this->db->day_rows = 0;
+		$this->assertSame( '', $this->pages( array( 'bot' => 'GPTBot' ) )['note'] );
+	}
+
+	public function test_pages_without_a_note(): void {
+		$this->assertSame( array( 'pages' => array(), 'note' => '' ), $this->pages( array( 'bot' => 'GPTBot' ) ) );
+	}
+
+	public function test_pages_refuses_an_unknown_bot_and_a_search_engine(): void {
+		foreach ( array( 'Nobody', 'Googlebot', 'bingbot', array( 'GPTBot' ), null ) as $bot ) {
+			$this->assert_error( $this->pages( array( 'bot' => $bot ) ), 'GenReady does not know this bot. Load the page again.' );
+		}
+		$this->assertSame( array(), $this->db->statements );
+	}
+
+	public function test_pages_says_when_the_read_failed(): void {
+		$this->db->last_error = 'Table is marked as crashed';
+		$this->assert_error( $this->pages( array( 'bot' => 'GPTBot' ) ), 'We could not read the pages of this bot. Try again.' );
+	}
+
+	public function test_pages_does_nothing_on_a_network(): void {
+		$this->multisite = true;
+		$this->assert_error( $this->pages( array( 'bot' => 'GPTBot' ) ), 'multisite network' );
+		$this->assertSame( array(), $this->db->statements );
 	}
 
 	public function test_on_turns_the_check_on(): void {

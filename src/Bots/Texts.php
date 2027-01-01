@@ -198,6 +198,8 @@ final class Texts {
 				return __( 'We could not check the log of All-In-One Security. Refusals that are only in this log are missing here.', 'genready' );
 			case 'lines':
 				return __( 'We could not check which bots were refused.', 'genready' );
+			case 'visitors':
+				return __( 'We could not check which bots visited your site.', 'genready' );
 			case 'rules':
 				return __( 'We could not check the rules in your .htaccess file.', 'genready' );
 			case 'caches':
@@ -324,11 +326,9 @@ final class Texts {
 		if ( self::misses_only_names( $data ) ) {
 			$limits[] = __( 'We could not check the log of All-In-One Security. We still count its refusals, but the name of its rule is missing.', 'genready' );
 		}
-		if ( $data['caches'] ) {
-			/* translators: %s: name of a page cache plugin, or a list of names. */
-			$limits[] = sprintf( _n( '%s answers many visits from its cache. We count only visits that reach WordPress.', '%s answer many visits from their caches. We count only visits that reach WordPress.', count( $data['caches'] ), 'genready' ), wp_sprintf( '%l', $data['caches'] ) );
-		} else {
-			$limits[] = __( 'A page cache can answer a visit before WordPress starts. We do not count these visits.', 'genready' );
+		$limits[] = self::cache_note( $data['caches'] );
+		if ( array_filter( array_column( $data['early'], 'log_read' ) ) ) {
+			$limits[] = __( 'A page cache can load a page again in the background. The log of a firewall can then show a refusal that the bot did not see.', 'genready' );
 		}
 		if ( in_array( 'caches', $data['failed'], true ) ) {
 			$limits[] = self::failed( 'caches' );
@@ -431,6 +431,95 @@ final class Texts {
 		// The counts have days in UTC. In America, midnight in UTC is still the day before.
 		/* translators: %s: a date. */
 		return sprintf( __( 'Since %s', 'genready' ), self::day( $data['counted_since'], new \DateTimeZone( 'UTC' ) ) );
+	}
+
+	/**
+	 * Whether the list of visitors has something to show: a bot that came, or a number that we cannot confirm.
+	 *
+	 * @param array $data Report::data().
+	 */
+	public static function has_visitors( array $data ): bool {
+		return null !== $data['visitors'] && ( $data['visitors']['groups'] || array_sum( array_column( $data['visitors']['not_confirmed'], 'visits' ) ) > 0 );
+	}
+
+	/**
+	 * The time that the list of visitors covers.
+	 *
+	 * @param int $since Key 'since' of VisitList::build().
+	 */
+	public static function visit_period( int $since ): string {
+		if ( 0 === $since ) {
+			/* translators: %d: number of days. */
+			return sprintf( _n( 'Last %d day', 'Last %d days', VisitList::DAYS, 'genready' ), VisitList::DAYS );
+		}
+		/* translators: %s: a date. */
+		return sprintf( __( 'Since %s', 'genready' ), self::day( $since, new \DateTimeZone( 'UTC' ) ) );
+	}
+
+	/**
+	 * Why the numbers can be too low.
+	 *
+	 * @param string[] $caches Names of the page caches of this site.
+	 */
+	public static function cache_note( array $caches ): string {
+		if ( ! $caches ) {
+			return __( 'A page cache can answer a visit before WordPress starts. We do not see these visits, so the real numbers can be higher.', 'genready' );
+		}
+		/* translators: %s: name of a page cache plugin, or a list of names. */
+		return sprintf( _n( '%s answers many visits from its cache. We see only visits that reach WordPress, so the real numbers can be higher.', '%s answer many visits from their caches. We see only visits that reach WordPress, so the real numbers can be higher.', count( $caches ), 'genready' ), wp_sprintf( '%l', $caches ) );
+	}
+
+	/**
+	 * How many visits of a bot, or of a page, WordPress saw.
+	 *
+	 * @param int $visits Number.
+	 */
+	public static function visits_seen( int $visits ): string {
+		/* translators: %s: a number. */
+		return sprintf( _n( '%s visit seen', '%s visits seen', $visits, 'genready' ), number_format_i18n( $visits ) );
+	}
+
+	/**
+	 * When a bot came last.
+	 *
+	 * @param int $time Unix time.
+	 * @param int $now  Unix time.
+	 */
+	public static function last_visit( int $time, int $now ): string {
+		/* translators: %s: a time, for example "3 days". */
+		return sprintf( __( 'Last visit: %s ago', 'genready' ), human_time_diff( $time, $now ) );
+	}
+
+	/**
+	 * What the bars of a bot show, for a screen reader.
+	 *
+	 * @param array $days Key 'days' of a row of VisitList: visits, or null for a day before the first count.
+	 */
+	public static function days_seen( array $days ): string {
+		$counted = array_filter( $days, 'is_int' );
+		/* translators: 1: number of days with a visit, 2: number of all days. */
+		return sprintf( _n( 'Visits on %1$s of %2$s day', 'Visits on %1$s of %2$s days', count( $counted ), 'genready' ), number_format_i18n( count( array_filter( $counted ) ) ), number_format_i18n( count( $counted ) ) );
+	}
+
+	/**
+	 * What a bot got in place of the page: words first, then the code.
+	 *
+	 * @param string $outcome Outcome of VisitStore.
+	 * @param int    $status  HTTP status.
+	 * @return string '' when the bot got the page.
+	 */
+	public static function answer( string $outcome, int $status ): string {
+		if ( 'read' === $outcome ) {
+			return '';
+		}
+		if ( 'refused' === $outcome || 503 === $status ) {
+			return self::status( $status, 503 === $status );
+		}
+		if ( 'not_found' === $outcome ) {
+			return 410 === $status ? __( 'the page was removed (error 410: gone)', 'genready' ) : __( 'the page does not exist (error 404: not found)', 'genready' );
+		}
+		/* translators: %d: error number, for example 500. */
+		return sprintf( __( 'your site failed to answer (error %d: server error)', 'genready' ), $status );
 	}
 
 	/**

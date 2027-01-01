@@ -20,10 +20,11 @@ defined( 'ABSPATH' ) || exit;
  *
  * Each part runs alone. When one throws, its data is empty and its name is in 'failed', because an
  * empty list also means "nothing found". The names: check, counts, early,
- * wordfence_log, aios_log, lines, rules and caches.
+ * wordfence_log, aios_log, lines, visitors, rules and caches.
  *
  * The rules, the early firewalls and the logs also run while the check is off. The window is the last
  * 7 days with today, in UTC, because VisitStore writes UTC days. The logs start at the same second.
+ * The list of visitors has a longer window, see VisitList.
  */
 class Report {
 	const DAYS       = 7;
@@ -181,7 +182,7 @@ class Report {
 	 *               Tally::unsure()), server_errors (see Tally::server_errors()), rules,
 	 *               rules_readable and rules_incomplete (see RuleList), early (EarlyFirewall::find() with name, log_read, log_since (0: the
 	 *               log covers the window), log_empty and learning), proxy (see with_proxy()), caches, unconfirmed,
-	 *               low_memory and failed.
+	 *               low_memory, visitors (VisitList::build(), or null without counts) and failed.
 	 */
 	public function data( int $now ): array {
 		$data = self::nothing();
@@ -224,10 +225,19 @@ class Report {
 			},
 			$data
 		);
-		$data                = array_merge( $data, $this->part( 'rules', array( new RuleList( $this->rules, $this->site['abspath'], $this->site['software'] ), 'data' ), array() ) );
-		$data['caches']      = $this->part( 'caches', array( $this->caches, 'detected' ), array() );
-		$data['low_memory']  = $this->site['memory'] > 0 && $this->site['memory'] <= self::LOW_MEMORY;
-		$data['failed']      = $this->failed;
+		if ( null !== $totals ) {
+			$data['visitors'] = $this->part(
+				'visitors',
+				function () use ( $data, $first, $now ) {
+					return $this->visitors( $data, (string) $first, $now );
+				},
+				null
+			);
+		}
+		$data               = array_merge( $data, $this->part( 'rules', array( new RuleList( $this->rules, $this->site['abspath'], $this->site['software'] ), 'data' ), array() ) );
+		$data['caches']     = $this->part( 'caches', array( $this->caches, 'detected' ), array() );
+		$data['low_memory'] = $this->site['memory'] > 0 && $this->site['memory'] <= self::LOW_MEMORY;
+		$data['failed']     = $this->failed;
 		return $data;
 	}
 
@@ -259,6 +269,7 @@ class Report {
 			'caches'           => array(),
 			'unconfirmed'      => 0,
 			'low_memory'       => false,
+			'visitors'         => null,
 			'failed'           => array(),
 		);
 	}
@@ -522,6 +533,32 @@ class Report {
 		$data['server_errors'] = $tally->server_errors();
 		// A check that does not count now must not call a bot clear.
 		return $counted && '' === $data['problem'] ? array_merge( $data, $tally->without_line() ) : $data;
+	}
+
+	/**
+	 * The bots that visited the site. A refusal that only a log knows is in no count of ours, but the list must not
+	 * say that this bot never came.
+	 *
+	 * @param array  $data  Data of the screen, with its lines.
+	 * @param string $first First day that has a count, or ''.
+	 * @param int    $now   Unix time.
+	 * @throws \RuntimeException When the counts cannot be read.
+	 */
+	private function visitors( array $data, string $first, int $now ): array {
+		$rows = $this->store->days( gmdate( 'Y-m-d', VisitList::start( $now ) ) );
+		if ( null === $rows ) {
+			throw new \RuntimeException( 'The days cannot be read.' );
+		}
+		$logged = array();
+		$maybe  = array();
+		foreach ( array_merge( $data['refused'], $data['training'], $data['on_purpose'] ) as $line ) {
+			if ( $line['from_log'] > 0 && $line['could_be'] ) {
+				$maybe = array_merge( $maybe, $line['names'] );
+			} elseif ( $line['from_log'] > 0 ) {
+				$logged = array_merge( $logged, $line['names'] );
+			}
+		}
+		return VisitList::build( $rows, $first, $now, $logged, $maybe );
 	}
 
 	/**

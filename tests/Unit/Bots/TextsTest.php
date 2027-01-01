@@ -200,7 +200,9 @@ class TextsTest extends TestCase {
 		);
 		$text   = implode( "\n", $limits );
 		$this->assertStringContainsString( 'We read its log to fill the gap. The log starts on 27 December.', $text );
-		$this->assertStringContainsString( 'WP Rocket answers many visits from its cache', $text );
+		$this->assertStringContainsString( 'WP Rocket answers many visits from its cache. We see only visits that reach WordPress, so the real numbers can be higher.', $text );
+		$this->assertStringContainsString( 'The log of a firewall can then show a refusal that the bot did not see.', $text );
+
 		$this->assertStringContainsString( 'your host or by Cloudflare', $text );
 		$this->assertStringContainsString( 'We count that as a page.', $text );
 		$empty = Texts::limits( $this->screen_data( array( 'early' => array( $this->screen_tool( array( 'log_empty' => true ) ) ) ) ) );
@@ -214,5 +216,44 @@ class TextsTest extends TestCase {
 		$this->assertSame( 'Since 26 December', Texts::period( $this->screen_data( array( 'visits' => 3, 'counted_since' => strtotime( '2026-12-26 00:00:00 UTC' ) ) ) ), 'The days of the counts are days in UTC.' );
 		$this->assertSame( '', Texts::period( $this->screen_data() ), 'Nothing was counted, so there is no period.' );
 		$this->assertSame( '', Texts::period( $this->screen_data( array( 'on' => false, 'visits' => 3 ) ) ) );
+	}
+
+	// The list of visitors.
+
+	public function test_the_period_of_the_list(): void {
+		$this->site_zone = 'America/New_York';
+		$this->assertSame( 'Last 30 days', Texts::visit_period( 0 ) );
+		$this->assertSame( 'Since 26 December', Texts::visit_period( strtotime( '2026-12-26 00:00:00 UTC' ) ), 'The days of the counts are days in UTC.' );
+	}
+
+	public function test_the_cache_note_names_the_caches(): void {
+		$end = ' We see only visits that reach WordPress, so the real numbers can be higher.';
+		$this->assertSame( 'WP Rocket answers many visits from its cache.' . $end, Texts::cache_note( array( 'WP Rocket' ) ) );
+		$this->assertSame( 'WP Rocket and WP Engine answer many visits from their caches.' . $end, Texts::cache_note( array( 'WP Rocket', 'WP Engine' ) ) );
+		$this->assertSame( 'A page cache can answer a visit before WordPress starts. We do not see these visits, so the real numbers can be higher.', Texts::cache_note( array() ) );
+	}
+
+	public function test_the_numbers_of_a_visitor(): void {
+		$this->assertSame( '1 visit seen', Texts::visits_seen( 1 ) );
+		$this->assertSame( '3,079 visits seen', Texts::visits_seen( 3079 ) );
+		$this->assertSame( 'Last visit: 2 days ago', Texts::last_visit( $this->now - 2 * 86400, $this->now ) );
+	}
+
+	public function test_the_days_for_a_screen_reader_leave_out_the_time_before_the_first_count(): void {
+		$this->assertSame( 'Visits on 2 of 4 days', Texts::days_seen( array( null, null, 0, 7, 0, 1 ) ) );
+		$this->assertSame( 'Visits on 1 of 1 day', Texts::days_seen( array( null, 7 ) ) );
+	}
+
+	public function test_an_answer_has_words_first_and_then_the_code(): void {
+		$this->assertSame( '', Texts::answer( 'read', 200 ) );
+		$this->assertSame( 'refused (error 403: access forbidden)', Texts::answer( 'refused', 403 ) );
+		$this->assertSame( 'the page does not exist (error 404: not found)', Texts::answer( 'not_found', 404 ) );
+		$this->assertSame( 'the page was removed (error 410: gone)', Texts::answer( 'not_found', 410 ) );
+		$this->assertSame( 'told to come back later (error 503: service unavailable)', Texts::answer( 'server_error', 503 ) );
+		$this->assertSame( 'your site failed to answer (error 500: server error)', Texts::answer( 'server_error', 500 ) );
+	}
+
+	public function test_a_list_that_could_not_be_read_has_words(): void {
+		$this->assertSame( 'We could not check which bots visited your site.', Texts::failed( 'visitors' ) );
 	}
 }

@@ -32,6 +32,8 @@ class RecordingWpdb extends FakeWpdb {
 	public $throw_on = '';
 	/** @var string What get_charset_collate() returns. */
 	public $charset_collate = 'DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_520_ci';
+	/** @var string The error of the last statement, as in the real wpdb. */
+	public $last_error = '';
 	/** @var array Rows that get_results() returns. */
 	public $results = array();
 

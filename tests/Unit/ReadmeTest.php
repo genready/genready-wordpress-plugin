@@ -67,7 +67,7 @@ class ReadmeTest extends TestCase {
 	}
 
 	public function test_the_description_names_the_limits_of_the_bot_check(): void {
-		$this->assertSays( array( count( Catalog::BOTS ) . ' known', 'off until an administrator turns it on', 'multisite', 'page cache', 'your host or by Cloudflare' ), $this->part( 'Which AI bots does your site refuse?' ) );
+		$this->assertSays( array( 'last ' . VisitStore::KEEP_DAYS . ' days', count( Catalog::BOTS ) . ' known', 'off until an administrator turns it on', 'multisite', 'The numbers can be too low on a site with a page cache.', 'your host or by Cloudflare', 'Google and Bing have no list of pages', 'Meta and ByteDance' ), $this->part( 'Which AI bots visit your site, and which ones does it refuse?' ) );
 	}
 
 	public function test_the_answers_say_what_happens_to_the_bot_check(): void {

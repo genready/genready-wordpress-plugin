@@ -1,6 +1,6 @@
 <?php
 /**
- * The tab "AI bots": which AI bots does this site refuse, and what refuses them?
+ * The tab "AI bots": which AI bots visit this site, which ones does it refuse, and what refuses them?
  *
  * Included from Page::view(), so every variable here is local to that method.
  * $view: data (Report::data()), now (Unix time).
@@ -36,12 +36,26 @@ $problems = array(
 	'no_table'    => __( 'The check is on, but it cannot save the counts: its table in your database is missing.', 'genready' ),
 	'not_started' => __( 'The check is on, but WordPress does not start it, so nothing is counted now.', 'genready' ),
 );
+$visitors = '';
+if ( Texts::has_visitors( $data ) ) {
+	$visitors_view = array(
+		'visitors' => $data['visitors'],
+		'caches'   => $data['caches'],
+		'now'      => $view['now'],
+	);
+	$visitors      = Page::view( 'bots-visitors', $visitors_view );
+}
+// A problem comes first, the list of visitors after it.
+$is_trouble = $data['refused'] || in_array( true, array_column( $data['rules'], 'warn' ), true ) || '' !== $data['problem'] || $data['failed'];
 ?>
 <div class="genready-bots" id="genready-bots">
 	<div class="genready-result" data-genready-field="result" role="status" aria-live="polite" tabindex="-1"></div>
 	<?php
 	if ( $is_off ) {
 		echo Page::view( 'bots-off', array() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the view escapes every value.
+	}
+	if ( ! $is_trouble ) {
+		echo $visitors; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the view escapes every value.
 	}
 	?>
 	<section class="genready-card" aria-labelledby="genready-bots-title">
@@ -51,7 +65,7 @@ $problems = array(
 				if ( $is_off ) {
 					esc_html_e( 'What we can already see', 'genready' );
 				} else {
-					esc_html_e( 'AI bots', 'genready' );
+					esc_html_e( 'Refusals', 'genready' );
 				}
 				?>
 			</h2>
@@ -87,6 +101,11 @@ $problems = array(
 		echo Page::view( 'bots-groups', array( 'data' => $data ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the view escapes every value.
 		?>
 	</section>
+	<?php
+	if ( $is_trouble ) {
+		echo $visitors; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- the view escapes every value.
+	}
+	?>
 	<?php if ( ! $is_off ) : ?>
 		<details class="genready-card genready-bots__limits">
 			<summary><?php esc_html_e( 'What this check cannot see', 'genready' ); ?></summary>

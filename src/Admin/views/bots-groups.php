@@ -11,6 +11,7 @@
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- included inside Page::view(); these variables are local.
 
 use GenReady\Bots\FixSteps;
+use GenReady\Bots\Report;
 use GenReady\Bots\Texts;
 
 defined( 'ABSPATH' ) || exit;
@@ -29,7 +30,10 @@ $is_counted = $data['on'] && '' === $data['problem'] && ! array_intersect( array
 $is_unseen  = $is_counted && 0 === $data['visits'] && ! $has_lines;
 $is_unsure  = $is_unseen && $data['unconfirmed'] > 0; // Bots can come while the site hides their address.
 $is_empty   = $is_unseen && ! $is_unsure;
-$groups     = array(); // Each: title, items (texts), note, and undo (a line for each item).
+// The list of visitors covers more days than these groups, so it can show bots that did not come this week.
+$has_list = Texts::has_visitors( $data );
+$came     = $has_list && $data['visitors']['groups'];
+$groups   = array(); // Each: title, items (texts), note, and undo (a line for each item).
 
 if ( $data['server_errors'] ) {
 	$items = array();
@@ -52,10 +56,10 @@ if ( $unsure ) {
 if ( $data['unread'] ) {
 	$groups[] = array( __( 'Came, but got no page', 'genready' ), array( wp_sprintf( '%l', $data['unread'] ) ), _n( 'It got "page not found" or a server error.', 'They got "page not found" or a server error.', count( $data['unread'] ), 'genready' ) );
 }
-if ( $data['none'] && ! $is_empty ) {
+if ( $data['none'] && ! $is_empty && ! $has_list ) {
 	$groups[] = array( $is_unsure ? __( 'Not confirmed', 'genready' ) : __( 'No confirmed visit yet', 'genready' ), array( wp_sprintf( '%l', $data['none'] ) ), '' );
 }
-if ( $data['no_list'] && ! $is_empty ) {
+if ( $data['no_list'] && ! $is_empty && ! $has_list ) {
 	$groups[] = array( __( 'We cannot confirm', 'genready' ), array( wp_sprintf( '%l', $data['no_list'] ) ), __( 'These companies do not publish the addresses of their bots, so we cannot tell a real visit from a false one.', 'genready' ) );
 }
 // Otherwise "What this check cannot see" has these sentences.
@@ -75,7 +79,12 @@ if ( $rules ) {
 	</div>
 <?php elseif ( $is_unsure ) : ?>
 	<div class="genready-bots__clear">
-		<h3><?php esc_html_e( 'No confirmed visit yet', 'genready' ); ?></h3>
+		<h3>
+			<?php
+			/* translators: %d: number of days. */
+			echo esc_html( $came ? sprintf( _n( 'No confirmed visit in the last %d day', 'No confirmed visit in the last %d days', Report::DAYS, 'genready' ), Report::DAYS ) : __( 'No confirmed visit yet', 'genready' ) );
+			?>
+		</h3>
 		<p>
 			<?php
 			/* translators: %s: a number. */
@@ -83,6 +92,13 @@ if ( $rules ) {
 			?>
 			<?php esc_html_e( 'If this stays so, a service in front of your site can hide the address of the visitor. We then cannot tell if your site refuses real bots.', 'genready' ); ?>
 		</p>
+	</div>
+<?php elseif ( $is_empty && $has_list ) : ?>
+	<div class="genready-bots__clear">
+		<?php /* translators: %d: number of days. */ ?>
+		<h3><?php echo esc_html( sprintf( _n( 'No visit in the last %d day', 'No visit in the last %d days', Report::DAYS, 'genready' ), Report::DAYS ) ); ?></h3>
+		<?php /* translators: %d: number of days. */ ?>
+		<p><?php echo esc_html( sprintf( _n( 'No AI bot reached WordPress in the last %d day. The list on this page shows earlier visits.', 'No AI bot reached WordPress in the last %d days. The list on this page shows earlier visits.', Report::DAYS, 'genready' ), Report::DAYS ) ); ?></p>
 	</div>
 <?php elseif ( $is_empty ) : ?>
 	<div class="genready-bots__clear">

@@ -332,6 +332,7 @@ check_count() {
 	says turn-on empty "$(kept)" 'file table option event' 'tab: on' 'clear: No visit yet > *'
 	local got; got="$(bot 2 Googlebot) / $(bot 1 Googlebot /sample-page/) / $(visits 2 Googlebot $STRANGER) / $(visits 2 browser $VISITOR) / counted $(counted)"
 	says count counted "$got" '200 200 / 200 / 200 200 / 200 200 / counted 5' 'clear: No refusal seen > Googlebot' 'unconfirmed: 2 visits used the name of a bot*' '!line: *' '!gap: *'
+	says visitors counted "$got" '200 200 / 200 / 200 200 / 200 200 / counted 5' 'card: AI bots that visited your site' 'visitor: Googlebot > 3 visits seen' 'visitor: Googlebot > Last visit: *' '!visitor: Googlebot > 5 visits*'
 }
 
 # The plugin folder goes away, by FTP for example, and our must-use file stays.
@@ -448,6 +449,26 @@ check_lists() {
 	verdict lists same "${date:+lists with a date} / $(kept)" 'lists with a date / file table option event' "weekly event ${date:-without lists}"
 }
 
+# The list of visitors with the most rows that the table can have for one bot in 30 days: 2,000 pages a day. MySQL stops a
+# recursive query after 1,000 steps, so the numbers come from lists of ten.
+check_visitors_many() {
+	local ten='(SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9)'
+	local rows whole asked pages
+	sql "DELETE FROM $TABLE"
+	sql "INSERT INTO $TABLE (day, bot, confirmed, outcome, status, blocked_by, path_hash, path, visits, last_at)
+		SELECT DATE_SUB(UTC_DATE(), INTERVAL days.n DAY), 'ChatGPT-User', 1, 'read', 200, '', MD5(pages.n), CONCAT('/page-', pages.n, '/'), 1, UNIX_TIMESTAMP() - days.n * 86400
+		FROM (SELECT a.n + 10 * b.n AS n FROM $ten a CROSS JOIN $ten b WHERE b.n < 3) days
+		CROSS JOIN (SELECT a.n + 10 * b.n + 100 * c.n + 1000 * d.n AS n FROM $ten a CROSS JOIN $ten b CROSS JOIN $ten c CROSS JOIN $ten d WHERE d.n < 2) pages"
+	rows=$(sql "SELECT COUNT(*) FROM $TABLE")
+	whole=$(tab visitors-many)
+	asked=$(admin -H "X-WP-Nonce: $NONCE" -o /tmp/pages.json -w '%{time_total}' "$URL/wp-json/genready/v1/bots/pages?bot=ChatGPT-User")
+	pages=$(grep -o '"page":' /tmp/pages.json | wc -l)
+	verdict visitors-many says "$DIR/tab-visitors-many.txt" "$rows rows / $pages pages / $(awk "BEGIN { print ($whole > 0 && $whole < 3) ? \"tab below 3 s\" : \"tab too slow\" }") / $(awk "BEGIN { print ($asked > 0 && $asked < 1) ? \"pages below 1 s\" : \"pages too slow\" }")" \
+		'60000 rows / 20 pages / tab below 3 s / pages below 1 s' 'visitor: ChatGPT ChatGPT-User > 60,000 visits seen'
+	result visitors-many info "$rows rows, $whole s for the whole page, ${asked:-0} s for the pages of one bot"
+	sql "DELETE FROM $TABLE"
+}
+
 all_of_a_site() {
 	site main || return 1
 	check_count
@@ -458,6 +479,7 @@ all_of_a_site() {
 	check_half_file
 	check_lists
 	privacy
+	check_visitors_many   # After privacy: its rows must not go into the saved files.
 	check_read_only
 	check_low_memory
 	check_no_create

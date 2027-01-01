@@ -35,7 +35,7 @@ async function open(page: Page, buttons: string, answer: Answer | (() => Promise
 	await page.route('http://genready.test/**', (route) => {
 		seen.loads += 1;
 		return route.fulfill({
-			contentType: 'text/html',
+			contentType: 'text/html; charset=utf-8',
 			body: `<!doctype html><html lang="en"><body><div class="genready-admin"><div id="genready-bots">
 				<div class="genready-result" data-genready-field="result" role="status" aria-live="polite" tabindex="-1"></div>${buttons}</div></div>
 				<script>
@@ -167,4 +167,78 @@ test('a browser that blocks the storage still shows the result', async ({ page }
 	await expect(result(page)).toContainText('The check is on.');
 	await expect(result(page).getByRole('link')).toHaveAttribute('href', URL);
 	expect(seen.loads).toBe(1);
+});
+
+const BOT = `<details data-genready-pages="GPTBot"><summary>Pages</summary><div data-genready-field="pages" aria-live="polite"></div></details>`;
+const PAGE = { page: '/pricing/', last: 'Last visit: 2 hours ago', seen: '3 visits seen', answer: 'the page does not exist (error 404: not found)' };
+const PAGES = { value: { pages: [PAGE], note: 'For 4 visits we did not store the page.' } };
+const summary = (page: Page) => page.locator('summary');
+const list = (page: Page) => page.locator('[data-genready-field="pages"]');
+
+test('opening a bot loads its pages once', async ({ page }) => {
+	const seen = await open(page, BOT, PAGES);
+	expect(seen.calls).toEqual([]);
+	await summary(page).click();
+	for (const text of ['/pricing/', 'Last visit: 2 hours ago', '3 visits seen', PAGE.answer, 'For 4 visits we did not store the page.']) {
+		await expect(list(page).getByText(text)).toBeVisible();
+	}
+	await summary(page).click();
+	await expect(list(page)).toBeHidden();
+	await summary(page).click();
+	await expect(list(page).getByText('/pricing/')).toHaveCount(1);
+	expect(seen.calls).toEqual([{ path: '/genready/v1/bots/pages?bot=GPTBot', method: 'GET' }]);
+	expect(seen.loads).toBe(1);
+});
+
+test('a page of a stranger is text', async ({ page }) => {
+	const bad = '/<img src=x onerror="window.hacked=1">';
+	await open(page, BOT, { value: { pages: [{ ...PAGE, page: bad }], note: '' } });
+	await summary(page).click();
+	await expect(list(page).getByText(bad)).toBeVisible();
+	await expect(list(page).locator('img, a')).toHaveCount(0);
+	expect(await page.evaluate(() => (window as unknown as { hacked?: number }).hacked)).toBeUndefined();
+});
+
+test('a failed request for pages can be tried again', async ({ page }) => {
+	let tries = 0;
+	const seen = await open(page, BOT, async () => (++tries === 1 ? { error: { message: 'We could not read the pages of this bot. Try again.', data: { status: 400 } } } : PAGES));
+	await summary(page).click();
+	await expect(list(page)).toHaveText('We could not read the pages of this bot. Try again.');
+	await expect(result(page).first()).toBeEmpty();
+	await summary(page).click();
+	await summary(page).click();
+	await expect(list(page).getByText('/pricing/')).toHaveCount(1);
+	await expect(list(page)).not.toContainText('could not read');
+	expect(seen.calls).toHaveLength(2);
+});
+
+test('close and open while the pages load: one call and one list', async ({ page }) => {
+	let release = () => {};
+	const wait = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const seen = await open(page, BOT, () => wait.then(() => PAGES));
+	await summary(page).click();
+	await expect(list(page)).toHaveText('Loading…');
+	await summary(page).click();
+	await expect(list(page)).toBeHidden();
+	await summary(page).click();
+	await expect(list(page)).toHaveText('Loading…');
+	release();
+	await expect(list(page).getByText('/pricing/')).toHaveCount(1);
+	await expect(list(page)).not.toContainText('Loading');
+	expect(seen.calls).toHaveLength(1);
+});
+
+test('a bot without a page says so', async ({ page }) => {
+	await open(page, BOT, { value: { pages: [], note: '' } });
+	await summary(page).click();
+	await expect(list(page)).toHaveText('We have no page of this bot.');
+});
+
+test('the keyboard opens the pages of a bot and keeps its place', async ({ page }) => {
+	await open(page, BOT, PAGES);
+	await summary(page).press('Enter');
+	await expect(list(page).getByText('/pricing/')).toBeVisible();
+	await expect(summary(page)).toBeFocused();
 });

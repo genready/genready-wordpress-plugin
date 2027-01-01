@@ -13,6 +13,7 @@ htaccess-or	wordfence	gate	How to fix, 3 conditions joined with OR: only the cho
 htaccess-stray-or	wordfence	gate	An OR in the last condition too: the step takes it out, visitors and the chosen bot come in
 htaccess-deny	wordfence	gate	How to fix, SetEnvIfNoCase with "Deny from env": only the chosen bot comes in, and its warning goes away
 htaccess-require	wordfence	gate	How to fix, SetEnvIfNoCase with "Require not env": only the chosen bot comes in, and its warning goes away
+visitors-many	site site-mariadb site-fpm	gate	The list of visitors with 60,000 rows: the tab takes less than 3 s, the pages of a bot less than 1 s
 speed	speed	gate	The check costs a normal visitor less than 1 ms (upper end of the 95% interval)
 no-address	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	gate	No address of a visitor in our table, options, texts and the PHP log
 no-address	extra	check	No address of a visitor in our table, options, texts and the PHP log
@@ -25,6 +26,7 @@ complete	site site-mariadb site-fpm aios wordfence wordfence-early kadence old	g
 complete	extra	check	No site stopped early
 turn-on	site site-mariadb site-fpm old	check	Turn on: file, table, option and event are there, and the tab says that no visit came yet
 count	site site-mariadb site-fpm old	check	Confirmed visits are counted, the same name from another address is not
+visitors	site site-mariadb site-fpm old	check	The list of visitors has the confirmed visits, and not the ones of another address
 turn-off	site site-mariadb site-fpm	check	Turn off: file, table, option and event are gone
 no-alter	site site-mariadb site-fpm	check	The table is made a second time without ALTER TABLE
 two-visits	site site-mariadb site-fpm	check	2 visits at the same time count twice

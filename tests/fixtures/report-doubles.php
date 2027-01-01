@@ -18,8 +18,6 @@ require_once __DIR__ . '/RecordingWpdb.php';
  * sees which rows the window of the screen lets in. The real MySQL job proves the statements.
  */
 class ReportDb extends RecordingWpdb {
-	/** @var string */
-	public $last_error = '';
 	/** @var string Statements with this text fail as in the real wpdb: an empty result and last_error. */
 	public $fail_on = '';
 	/** @var array[] Rows: day, bot, confirmed, outcome, status, blocked_by, path, visits, last_at. */
@@ -37,7 +35,11 @@ class ReportDb extends RecordingWpdb {
 				return $row['day'] >= $since[1];
 			}
 		);
-		return 0 === strpos( $sql, 'SELECT path' ) ? $this->pages( $sql, $rows ) : $this->sums( $rows );
+		if ( 0 === strpos( $sql, 'SELECT path' ) ) {
+			return $this->pages( $sql, $rows );
+		}
+		$columns = 0 === strpos( $sql, 'SELECT day, bot' ) ? array( 'day', 'bot', 'confirmed' ) : array( 'bot', 'confirmed', 'outcome', 'status', 'blocked_by' );
+		return $this->sums( $rows, $columns );
 	}
 
 	public function get_var( $sql ) {
@@ -57,10 +59,13 @@ class ReportDb extends RecordingWpdb {
 		return $fails;
 	}
 
-	private function sums( array $rows ): array {
+	private function sums( array $rows, array $columns ): array {
 		$sums = array();
 		foreach ( $rows as $row ) {
-			$key = implode( '|', array( $row['bot'], $row['confirmed'], $row['outcome'], $row['status'], $row['blocked_by'] ) );
+			$key = '';
+			foreach ( $columns as $column ) {
+				$key .= $row[ $column ] . '|';
+			}
 			if ( ! isset( $sums[ $key ] ) ) {
 				$sums[ $key ] = array_merge( $row, array( 'visits' => 0, 'last_at' => 0 ) );
 			}

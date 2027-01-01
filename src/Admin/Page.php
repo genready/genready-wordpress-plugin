@@ -30,7 +30,8 @@ final class Page {
 	/** The tabs, in order. The Account tab keeps the slug "connection". */
 	const TABS = array( 'overview', 'bots', 'connection' );
 	/** Views that view() may render. */
-	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner', 'bots', 'bots-off', 'bots-line', 'bots-rules', 'bots-groups' );
+	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner', 'bots', 'bots-off', 'bots-line', 'bots-rules', 'bots-groups', 'bots-visitors' );
+
 	/** Scans a month of the free GenReady plan: its API credits (apiCallsPerMonth in the server's shared/plans.ts). */
 	const FREE_SCANS = 25;
 

@@ -22,7 +22,7 @@ class ReportTest extends ReportTestCase {
 	public function test_a_quiet_site_has_every_key(): void {
 		$data = $this->data();
 		$this->assertSame(
-			array( 'available', 'on', 'mode', 'problem', 'counted_since', 'visits', 'refused', 'training', 'on_purpose', 'clear', 'unread', 'none', 'no_list', 'unsure', 'server_errors', 'rules', 'rules_readable', 'rules_incomplete', 'early', 'proxy', 'caches', 'unconfirmed', 'low_memory', 'failed' ),
+			array( 'available', 'on', 'mode', 'problem', 'counted_since', 'visits', 'refused', 'training', 'on_purpose', 'clear', 'unread', 'none', 'no_list', 'unsure', 'server_errors', 'rules', 'rules_readable', 'rules_incomplete', 'early', 'proxy', 'caches', 'unconfirmed', 'low_memory', 'visitors', 'failed' ),
 			array_keys( $data )
 		);
 		$this->assertSame( array( true, true, 'early', '', 0 ), array( $data['available'], $data['on'], $data['mode'], $data['problem'], $data['visits'] ) );
@@ -58,7 +58,8 @@ class ReportTest extends ReportTestCase {
 		$this->visits( 'Googlebot', 5 );
 		$this->refusals( 'ChatGPT-User', 2, 'alpha', array( 'path' => '/a' ) );
 		$this->data();
-		$this->assertCount( 4, $this->db->statements, 'Delete, totals, the first day, and the pages of one line.' );
+		$this->assertCount( 5, $this->db->statements, 'Delete, totals, the first day, the pages of one line, and the days of the list.' );
+
 	}
 
 	public function test_counted_since_names_the_first_day_inside_the_window(): void {
@@ -443,5 +444,57 @@ class ReportTest extends ReportTestCase {
 			'no limit'     => array( -1, false ),
 			'not known'    => array( 0, false ),
 		);
+	}
+
+	// The list of visitors.
+
+	public function test_the_list_has_30_days_and_the_refusals_have_7(): void {
+		$this->visits( 'GPTBot', 5, array( 'day' => '2026-12-10', 'last_at' => 1796900000 ) );
+		$data = $this->data();
+		$this->assertSame( 5, $data['visitors']['groups']['training'][0]['visits'] );
+		$this->assertSame( 1796900000, $data['visitors']['groups']['training'][0]['last_at'] );
+		$this->assertSame( 0, $data['visits'] );
+		$this->assertSame( array(), $data['failed'] );
+	}
+
+	public function test_a_refused_visit_is_a_visit_too(): void {
+		$this->refusals( 'Applebot', 2, 'alpha' );
+		$this->visits( 'Applebot', 3 );
+		$this->assertSame( 5, $this->data()['visitors']['groups']['search'][0]['visits'] );
+	}
+
+	public function test_a_refusal_that_only_a_log_knows_is_no_missing_bot(): void {
+		$this->wordfence_log( array( $this->wordfence_row( 'Applebot', 4 ) ) );
+		$visitors = $this->data()['visitors'];
+		$this->assertSame( array( 'Apple' ), $visitors['logged'] );
+		$this->assertNotContains( 'Apple', $visitors['none'] );
+	}
+
+	public function test_a_refusal_of_a_company_can_be_each_of_its_bots(): void {
+		$this->early( self::AIOS );
+		$this->aios_log( array( $this->aios_row( 'anthropic', 3 ) ) );
+		$visitors = $this->data()['visitors'];
+		$this->assertSame( array( 'Claude', 'ClaudeBot' ), $visitors['maybe'] );
+		$this->assertSame( array(), array_intersect( array( 'Claude', 'ClaudeBot' ), $visitors['none'] ) );
+	}
+
+	public function test_no_list_without_counts(): void {
+		$this->visits( 'GPTBot', 5 );
+		$this->check->problem = 'no_table';
+		$this->assertNull( $this->data()['visitors'] );
+		$this->check->problem = '';
+		$this->check->on      = false;
+		$data                 = $this->data();
+		$this->assertNull( $data['visitors'] );
+		$this->assertSame( array(), $data['failed'] );
+	}
+
+	public function test_a_failed_read_of_the_list_keeps_the_refusals(): void {
+		$this->refusals( 'Googlebot', 5, 'alpha' );
+		$this->db->fail_on = 'SELECT day, bot';
+		$data              = $this->data();
+		$this->assertNull( $data['visitors'] );
+		$this->assertSame( array( 'visitors' ), $data['failed'] );
+		$this->assertSame( array( 'Googlebot' ), $this->keys( $data['refused'] ) );
 	}
 }

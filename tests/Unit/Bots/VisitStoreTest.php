@@ -476,4 +476,71 @@ class VisitStoreTest extends TestCase {
 		unset( $GLOBALS['wpdb'] );
 		$this->assertSame( '', $this->store->first_day() );
 	}
+
+	public function test_days_give_one_row_for_each_day_and_bot(): void {
+		$this->db->results = array( array( 'day' => '2026-12-26', 'bot' => 'GPTBot', 'confirmed' => '1', 'visits' => '7', 'last_at' => '1798300000' ) );
+		$this->assertSame(
+			array( array( 'day' => '2026-12-26', 'bot' => 'GPTBot', 'confirmed' => true, 'visits' => 7, 'last_at' => 1798300000 ) ),
+			$this->store->days( '2026-11-28' )
+		);
+		$this->assertSame(
+			array( "SELECT day, bot, confirmed, SUM(visits) AS visits, MAX(last_at) AS last_at FROM wp_genready_bot_visits WHERE day >= '2026-11-28' GROUP BY day, bot, confirmed ORDER BY day, bot, confirmed" ),
+			$this->db->statements
+		);
+	}
+
+	public function test_days_tell_a_failure_from_an_empty_table(): void {
+		$this->assertSame( array(), $this->store->days( '2026-11-28' ) );
+		$this->db->last_error = 'Table is marked as crashed';
+		$this->assertNull( $this->store->days( '2026-11-28' ) );
+		$this->db->statements = array();
+		$this->assertNull( $this->store->days( 'yesterday' ) );
+		$this->assertSame( array(), $this->db->statements );
+	}
+
+	public function test_pages_are_the_newest_first_and_only_confirmed(): void {
+		$this->db->day_rows = 4;
+		$this->db->results  = array( array( 'path' => '/a/', 'outcome' => 'not_found', 'status' => '404', 'visits' => '3', 'last_at' => '1798300000' ) );
+		$this->assertSame(
+			array(
+				'pages'        => array( array( 'path' => '/a/', 'outcome' => 'not_found', 'status' => 404, 'visits' => 3, 'last_at' => 1798300000 ) ),
+				'without_page' => 4,
+			),
+			$this->store->pages( 'GPTBot', '2026-11-28', 20 )
+		);
+		$this->assertSame(
+			array(
+				"SELECT path, outcome, status, SUM(visits) AS visits, MAX(last_at) AS last_at FROM wp_genready_bot_visits WHERE bot = 'GPTBot' AND day >= '2026-11-28' AND confirmed = 1 AND path_hash <> '' GROUP BY path_hash, path, outcome, status ORDER BY last_at DESC, path ASC LIMIT 20",
+				"SELECT SUM(visits) FROM wp_genready_bot_visits WHERE bot = 'GPTBot' AND day >= '2026-11-28' AND confirmed = 1 AND path_hash = ''",
+			),
+			$this->db->statements
+		);
+	}
+
+	public function test_pages_tell_a_failure_from_no_pages(): void {
+		$this->assertSame( array( 'pages' => array(), 'without_page' => 0 ), $this->store->pages( 'GPTBot', '2026-11-28', 20 ) );
+		$this->db->last_error = 'Table is marked as crashed';
+		$this->assertNull( $this->store->pages( 'GPTBot', '2026-11-28', 20 ) );
+	}
+
+	/** @dataProvider wrong_page_questions */
+	public function test_pages_refuse_wrong_input( string $bot, string $day, int $limit ): void {
+		$this->assertNull( $this->store->pages( $bot, $day, $limit ) );
+		$this->assertSame( array(), $this->db->statements );
+	}
+
+	public function wrong_page_questions(): array {
+		return array(
+			'unknown bot' => array( 'Nobody', '2026-11-28', 20 ),
+			'Google'      => array( 'Googlebot', '2026-11-28', 20 ),
+			'Bing'        => array( 'bingbot', '2026-11-28', 20 ),
+			'no day'      => array( 'GPTBot', "2026-11-28' OR 1=1", 20 ),
+			'no limit'    => array( 'GPTBot', '2026-11-28', 0 ),
+		);
+	}
+
+	public function test_pages_cap_the_limit(): void {
+		$this->store->pages( 'GPTBot', '2026-11-28', 5000 );
+		$this->assertStringEndsWith( 'LIMIT 1000', $this->db->statements[0] );
+	}
 }

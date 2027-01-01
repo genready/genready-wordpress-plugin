@@ -89,6 +89,9 @@ function flat( string $html ): string {
 		$add( $title . 'step: ', $all( './/details//ol/li', $line ) );
 		$add( $title . 'page: ', $all( './/details//ul//code', $line ) );
 	}
+	foreach ( $all( "//*[{$has( 'visitor' )}]" ) as $bot ) {
+		$add( 'visitor: ' . words( $all( "*[{$has( 'name' )}]", $bot )[0] ?? null ) . ' > ', $all( 'p', $bot ) );
+	}
 	foreach ( $all( "//*[{$has( 'clear' )}]" ) as $clear ) {
 		$out[] = 'clear: ' . words( $all( 'h3', $clear )[0] ?? null ) . ' > ' . words( $all( 'p', $clear )[0] ?? null );
 	}
