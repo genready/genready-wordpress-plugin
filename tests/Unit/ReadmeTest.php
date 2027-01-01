@@ -43,11 +43,11 @@ class ReadmeTest extends TestCase {
 
 	public function test_the_listing_leads_with_scan_and_fix(): void {
 		$name  = 'GenReady – Get Cited by ChatGPT & AI Search: Scan and Optimize Your Site';
-		$short = 'Scan your pages for AI search, see what keeps ChatGPT and Perplexity from citing them, and fix it in WordPress. Free scan, no account needed.';
+		$short = 'Scan your pages for AI readiness, see what keeps ChatGPT and Perplexity from citing them, and fix it in WordPress. Free scan, no account needed.';
 		$this->assertStringStartsWith( "=== $name ===\n", $this->readme() );
 		$this->assertStringContainsString( "\n\n$short\n\n== Description ==", $this->readme() );
 		$this->assertLessThanOrEqual( 150, strlen( $short ) );
-		$this->assertStringContainsString( "\nTags: ai seo, ai search, chatgpt, geo, llms.txt\n", $this->readme() );
+		$this->assertStringContainsString( "\nTags: ai seo, ai search, aeo, generative engine optimization, llms.txt\n", $this->readme() );
 
 		$header = (string) file_get_contents( dirname( __DIR__, 2 ) . '/genready.php' );
 		$this->assertStringContainsString( " * Plugin Name:       $name\n", $header );

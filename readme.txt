@@ -1,6 +1,6 @@
 === GenReady – Get Cited by ChatGPT & AI Search: Scan and Optimize Your Site ===
 Contributors: genready
-Tags: ai seo, ai search, chatgpt, geo, llms.txt
+Tags: ai seo, ai search, aeo, generative engine optimization, llms.txt
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
@@ -8,17 +8,19 @@ Stable tag: 1.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Scan your pages for AI search, see what keeps ChatGPT and Perplexity from citing them, and fix it in WordPress. Free scan, no account needed.
+Scan your pages for AI readiness, see what keeps ChatGPT and Perplexity from citing them, and fix it in WordPress. Free scan, no account needed.
 
 == Description ==
 
-People ask ChatGPT, Claude and Perplexity, and the answers cite web pages. [GenReady](https://genready.ai/) checks if your pages are ready to be one of them, and helps you fix what is not.
+People ask ChatGPT, Claude, Gemini and Perplexity, and the answers cite web pages. [GenReady](https://genready.ai/) checks if your pages are ready to be one of them, and helps you fix what is not.
 
 1. **Scan.** Pick any public page. You get an AI readiness score in WordPress.
 2. **See what is wrong.** Each check says pass, warning or fail, and why. Most content and crawlability problems also say how to fix them.
 3. **Fix it.** Change the content yourself, or let GenReady write the robots.txt, llms.txt and structured data (paid plan).
 
 No tool can promise a citation. GenReady shows the problems that make one less likely, and helps you fix them.
+
+You may know this work as generative engine optimization (GEO), answer engine optimization (AEO) or AI SEO. GenReady does the part that happens on your own site: the content, the access for AI crawlers and the structured data.
 
 = What the scan checks =
 
@@ -42,7 +44,7 @@ Every fix has a preview, an Apply button and an Undo button. A fix changes nothi
 
 * **robots.txt**: rules for AI crawlers. GenReady refuses a change that alters access for any other crawler.
 * **llms.txt**: a summary of your site and your best pages for AI agents.
-* **JSON-LD**: the structured data that a post, a page or your home page misses. It never overwrites your theme or SEO plugin.
+* **JSON-LD**: the structured data (schema markup) that a post, a page or your home page misses. It never overwrites your theme or SEO plugin.
 
 With these plans you can scan your whole site once a week, on genready.ai. The "Site issues" tab then shows what the scan found, the worst problem first, with links to edit the pages.
 
