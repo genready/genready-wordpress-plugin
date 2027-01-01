@@ -143,10 +143,11 @@ class PanelTest extends RestTestCase {
 		$this->panel()->block_editor();
 		$data = $this->data();
 		$this->assertSame(
-			array( 'ns', 'post', 'connected', 'open', 'statuses', 'modified', 'last', 'waiting' ),
+			array( 'ns', 'post', 'connected', 'account', 'open', 'statuses', 'modified', 'last', 'waiting' ),
 			array_keys( $data )
 		);
 		$this->assertSame( array( 'genready/v1', 5, false, true, array( 'publish' ), strtotime( '2027-01-01 10:00:00 UTC' ) ), array( $data['ns'], $data['post'], $data['connected'], $data['open'], $data['statuses'], $data['modified'] ) );
+		$this->assertSame( 'https://example.com/wp-admin/options-general.php?page=genready#genready-account', $data['account'] );
 		$this->assertSame( array( 72, 'Fair', 4, self::REPORT_ID ), array( $data['last']['score'], $data['last']['band'], $data['last']['problems'], $data['last']['scan'] ) );
 		$this->assertSame( gmdate( 'j F Y', 1798452000 ), $data['last']['when'] );
 		$this->assertSame( array( self::OTHER_ID, gmdate( 'j F Y' ) ), array( $data['waiting']['scan'], $data['waiting']['when'] ) );

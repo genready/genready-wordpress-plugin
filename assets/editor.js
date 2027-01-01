@@ -40,7 +40,7 @@
 		last: data.last || null,
 		waiting: data.waiting || null, // A scan whose result nobody read yet.
 		busy: false, // A scan runs.
-		message: null, // The status line: { text, tone, wait, plans }.
+		message: null, // The status line: { text, tone, wait, plans, account }.
 		problems: null, // Null until they are loaded.
 		problemsText: '', // What the list says instead of problems.
 		loading: false,
@@ -157,6 +157,9 @@
 		if ( message.plans ) {
 			view.status.appendChild( make( 'p' ) ).appendChild( makeLink( __( 'See plans', 'genready' ), PRICING_URL ) );
 		}
+		if ( message.account ) {
+			view.status.appendChild( make( 'p' ) ).appendChild( makeLink( __( 'Create a free account', 'genready' ), data.account ) );
+		}
 	}
 
 	function problemItem( problem ) {
@@ -255,6 +258,7 @@
 			text: error && typeof error.message === 'string' && error.message ? error.message : __( 'GenReady could not do this. Try again.', 'genready' ),
 			tone: 'error',
 			plans: PLAN_CODES.indexOf( code ) !== -1,
+			account: ! data.connected && !! data.account && !! error && !! error.data && error.data.status === 429,
 		};
 	}
 

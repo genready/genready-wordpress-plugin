@@ -8,6 +8,7 @@
 namespace GenReady\Editor;
 
 use GenReady\Admin\Page;
+use GenReady\Admin\RecentReports;
 use GenReady\Admin\Reports;
 use GenReady\Admin\Rest;
 use GenReady\Admin\RestError;
@@ -25,6 +26,9 @@ defined( 'ABSPATH' ) || exit;
  * page comes from WordPress, never from the request.
  */
 final class EditorRest {
+	/** Transient with the IDs of the scans that failed, the newest first. */
+	const FAILED = 'genready_failed_scans';
+
 	/**
 	 * Token storage.
 	 *
@@ -158,6 +162,7 @@ final class EditorRest {
 			return array( 'state' => 'pending' );
 		}
 		if ( 'failed' === $state['state'] ) {
+			self::note_failed( $id );
 			return array(
 				'state'   => 'failed',
 				'message' => $state['message'],
@@ -204,13 +209,41 @@ final class EditorRest {
 	}
 
 	/**
-	 * The newest scan of a post, from the database. It makes no request.
+	 * The newest scan of a post, from the database. It makes no request. A scan that failed has no result, so the
+	 * panel does not offer it.
 	 *
 	 * @param int $post_id Post ID.
 	 * @return array See PageScans::latest().
 	 */
 	public function current( int $post_id ): array {
-		return $this->pages->latest( $post_id, $this->domain(), $this->recent() );
+		$failed = self::failed();
+		$recent = array_filter(
+			$this->recent(),
+			static function ( array $entry ) use ( $failed ): bool {
+				return ! in_array( $entry['id'], $failed, true );
+			}
+		);
+		return $this->pages->latest( $post_id, $this->domain(), $recent );
+	}
+
+	/**
+	 * The scans that failed, by ID.
+	 *
+	 * @return string[]
+	 */
+	private static function failed(): array {
+		$ids = get_transient( self::FAILED );
+		return is_array( $ids ) ? $ids : array();
+	}
+
+	/**
+	 * Remember that a scan failed, while it can be in the recent list.
+	 *
+	 * @param string $id Report ID.
+	 */
+	private static function note_failed( string $id ): void {
+		$ids = array_diff( self::failed(), array( $id ) );
+		set_transient( self::FAILED, array_slice( array_merge( array( $id ), $ids ), 0, RecentReports::MAX ), 30 * DAY_IN_SECONDS );
 	}
 
 	/**

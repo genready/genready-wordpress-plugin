@@ -103,6 +103,7 @@ class UninstallTest extends TestCase {
 		$this->assertSame( array( array( '_genready_jsonld' ), array( '_genready_scan' ) ), $this->calls['delete_post_meta_by_key'] );
 		$this->assertContains( array( 'genready_report_cache' ), $this->calls['delete_transient'] );
 		$this->assertContains( array( 'genready_issues_cache' ), $this->calls['delete_transient'] );
+		$this->assertContains( array( 'genready_failed_scans' ), $this->calls['delete_transient'] );
 
 		$this->assertSame( 'ORIG', $this->files->read( 'robots.txt' ) );
 		$this->assertSame( 'EDITED', $this->files->read( 'llms.txt' ) );

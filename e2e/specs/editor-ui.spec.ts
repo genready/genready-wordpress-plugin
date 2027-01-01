@@ -248,6 +248,22 @@ test('a refused scan keeps the old result and shows the plans', async ({ page })
 	await expect(scan(page)).toBeEnabled();
 });
 
+test('the daily limit has a link to the free account, but not for a connected site', async ({ page }) => {
+	const limit = { message: "You used today's free scans. Create a free account for 100 scans a month.", data: { status: 429, genready_code: 'RATE_LIMITED' } };
+	const account = 'http://site.test/wp-admin/options-general.php?page=genready#genready-account';
+	await open(page, { connected: false, account });
+	await scan(page).click();
+	await answer(page, limit, true);
+	const link = box(page).getByRole('link', { name: 'Create a free account' });
+	await expect(link).toHaveAttribute('href', account);
+	await expect(link).toHaveAttribute('target', '_blank');
+	await open(page, { account });
+	await scan(page).click();
+	await answer(page, { ...limit, message: 'GenReady is busy.' }, true);
+	await expect(box(page).getByText('GenReady is busy.')).toBeVisible();
+	await expect(box(page).getByRole('link')).toHaveCount(0);
+});
+
 test('a failed scan says why and keeps the old result', async ({ page }) => {
 	await open(page, { last: LAST });
 	await scan(page).click();

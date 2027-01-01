@@ -150,6 +150,7 @@ final class Panel {
 			'ns'        => Rest::NS,
 			'post'      => $post->ID,
 			'connected' => null !== $this->store->load(),
+			'account'   => admin_url( 'options-general.php?page=' . Page::SLUG . '#genready-account' ),
 			'open'      => EditorRest::is_open( $post ),
 			'statuses'  => array_values( get_post_stati( array( 'public' => true ) ) ),
 			// 0 for a new post: its time is 0000-00-00.

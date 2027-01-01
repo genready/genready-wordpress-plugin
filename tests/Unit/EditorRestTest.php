@@ -120,6 +120,19 @@ class EditorRestTest extends RestTestCase {
 		$this->assertSame( array( 'state' => 'failed', 'message' => 'The page did not load.' ), $this->report( self::REPORT_ID ) );
 	}
 
+	public function test_a_failed_scan_is_not_offered_again(): void {
+		$this->connect();
+		$this->list_has( self::REPORT_ID );
+		$this->assertSame( self::REPORT_ID, $this->routes()->current( 5 )['waiting']['id'] );
+		$this->client->request_result = new ApiError( 422, 'ANALYSIS_FAILED', 'The page did not load.' );
+		$this->report( self::REPORT_ID );
+		$this->assertNull( $this->routes()->current( 5 )['waiting'] );
+		$this->assertSame( 'failed', $this->report( self::REPORT_ID )['state'], 'an editor that is still open can ask again' );
+
+		$this->list_has( self::OTHER_ID );
+		$this->assertSame( self::OTHER_ID, $this->routes()->current( 5 )['waiting']['id'], 'the next scan' );
+	}
+
 	public function test_an_unknown_scan_makes_no_call(): void {
 		$this->connect();
 		$this->list_has( self::REPORT_ID );
