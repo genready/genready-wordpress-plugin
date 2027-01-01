@@ -19,6 +19,7 @@
  *   POST /proof-block  { on }                      the proof route answers 404 while on
  *   POST /permalinks   { structure }               set the permalink structure and flush the rules
  *   GET  /bots                                     what the check for refused bots keeps: file, table, rows, event
+ *   GET  /scan-fields                              how many posts have a field with the score of a scan
  *   POST /lock-files   { on }                      while on, WordPress cannot write files without a password
  *   POST /move-plugin  { away }                    rename the plugin folder, or give the old name back
  *   POST /debug-log    { line }                    write a line in debug.log and return the file
@@ -287,6 +288,18 @@ add_action(
 						'rows'    => $has ? array_map( static fn( $row ) => array_map( 'strval', $row ), $wpdb->get_results( "SELECT * FROM {$table}", ARRAY_A ) ) : array(),
 						'event'   => false !== strpos( (string) wp_json_encode( get_option( 'cron' ) ), 'genready_bot_lists_weekly' ),
 					);
+				},
+			)
+		);
+		register_rest_route(
+			'genready-e2e/v1',
+			'/scan-fields',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => $admin,
+				'callback'            => static function () {
+					global $wpdb;
+					return array( 'count' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = '_genready_scan'" ) );
 				},
 			)
 		);

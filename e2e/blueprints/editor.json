@@ -1,0 +1,26 @@
+{
+	"$schema": "https://playground.wordpress.net/blueprint-schema.json",
+	"features": {
+		"networking": true
+	},
+	"steps": [
+		{
+			"step": "defineWpConfigConsts",
+			"consts": {
+				"GENREADY_API_BASE": "http://127.0.0.1:5002",
+				"WP_ENVIRONMENT_TYPE": "local",
+				"WP_DEBUG": true,
+				"WP_DEBUG_LOG": true,
+				"WP_DEBUG_DISPLAY": false
+			}
+		},
+		{
+			"step": "activatePlugin",
+			"pluginPath": "genready/genready.php"
+		},
+		{
+			"step": "runPHP",
+			"code": "<?php\nrequire '/wordpress/wp-load.php';\nupdate_option( 'permalink_structure', '/%postname%/' );\nflush_rewrite_rules();\n$home = wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Welcome', 'post_name' => 'welcome' ) );\n$text = '<!-- wp:paragraph --><p>Text of the page.</p><!-- /wp:paragraph -->';\n$pages = array(\n\t'pricing' => wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Pricing', 'post_name' => 'pricing', 'post_content' => $text ) ),\n\t'classic' => wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Classic', 'post_name' => 'classic', 'post_content' => 'Text of the page.' ) ),\n\t'ideas'   => wp_insert_post( array( 'post_type' => 'page', 'post_status' => 'draft', 'post_title' => 'Ideas', 'post_name' => 'ideas', 'post_content' => $text ) ),\n);\nupdate_option( 'show_on_front', 'page' );\nupdate_option( 'page_on_front', $home );\nupdate_option( 'e2e_editor', 1 );\nupdate_option( 'e2e_pages', $pages );\nglobal $wpdb;\nupdate_user_meta( 1, $wpdb->get_blog_prefix() . 'persisted_preferences', array( 'core/edit-post' => array( 'welcomeGuide' => false ), 'core' => array( 'welcomeGuide' => false, 'enableChoosePatternModal' => false ), '_modified' => gmdate( 'c' ) ) );\n( new GenReady\\Connection\\TokenStore() )->save( array( 'method' => 'api_key', 'api_key' => 'gr_live_made_up_for_this_test', 'domain_id' => 'd1' ) );"
+		}
+	]
+}
