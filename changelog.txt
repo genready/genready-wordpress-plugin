@@ -1,7 +1,7 @@
 GenReady changelog
 
 = 1.6.0 =
-* Scan from the editor: the new GenReady panel shows the score of the open page, its problems and how to fix them, next to your text. It works in the block editor and the classic editor.
+* Scan from the editor: the new GenReady panel shows the score of the open page, its problems and how to fix them. It works in the block editor and the classic editor.
 * The newest score of a page stays with the page, also when the scan is no longer in the list of recent scans.
 * The "Site issues" tab shows the address of a page such as `/?lang=de`, and no longer calls it "Home page".
 

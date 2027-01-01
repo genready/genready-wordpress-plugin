@@ -57,6 +57,13 @@ async function save(page: Page, change: object): Promise<void> {
 /** The requests to GenReady since the last reset. */
 const sent = async (tools: Helper) => (await tools.httpLog()).map((entry) => entry.url).filter((url) => url.startsWith(API_BASE));
 
+test('the site runs the WordPress version of this job', async ({ page }) => {
+	const version = process.env.GENREADY_E2E_WP || 'latest';
+	test.skip(version === 'latest', 'every version is right');
+	await page.goto('/wp-admin/index.php');
+	await expect(page.locator('body')).toHaveClass(new RegExp(`\\bbranch-${version.replace('.', '-')}\\b`));
+});
+
 test('to open the editor sends nothing to GenReady', async ({ page }) => {
 	const tools = await helper(page);
 	await tools.resetHttpLog();
@@ -72,6 +79,10 @@ test('a scan in the block editor shows the score and how to fix a problem', asyn
 	await openEditor(page, tools, 'pricing');
 	const panel = await openPanel(page);
 	await panel.getByRole('button', { name: 'Scan this page' }).click();
+	// A click into the text shows the settings of the block, and WordPress removes the panel from the page.
+	await page.evaluate(() => wp.data.dispatch('core/block-editor').selectBlock(wp.data.select('core/block-editor').getBlocks()[0].clientId));
+	await expect(panel).toHaveCount(0);
+	await page.evaluate(() => wp.data.dispatch('core/block-editor').clearSelectedBlock());
 	await expect(panel.getByRole('status')).toContainText('The scan is done.');
 	await expect(panel).toContainText('72');
 	await panel.getByText('2 problems').click();

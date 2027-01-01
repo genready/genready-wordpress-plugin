@@ -298,6 +298,35 @@ test('an open list stays open when the editor changes something', async ({ page 
 	await expect(box(page).getByText('Use one <h1>.')).toBeVisible();
 });
 
+// The block editor removes the panel each time a person clicks into the text, for example to do what "How to fix" says.
+test('the open list and the open steps are still open when the person comes back from the text', async ({ page }) => {
+	const calls = await open(page, { last: LAST });
+	await box(page).getByText('2 problems').click();
+	await answer(page, { ...COMPLETE, last: LAST });
+	await box(page).getByText('How to fix').click();
+	await ui(page, 'unmount');
+	await ui(page, 'mount');
+	await expect(box(page).getByText('Use one <h1>.')).toBeVisible();
+	expect(await calls()).toHaveLength(1);
+	await box(page).getByText('How to fix').click();
+	await ui(page, 'unmount');
+	await ui(page, 'mount');
+	await expect(box(page).getByText('The page has two h1 headings.')).toBeVisible();
+	await expect(box(page).getByText('Use one <h1>.')).toBeHidden();
+});
+
+test('a new scan keeps the list open and closes the old steps', async ({ page }) => {
+	await open(page, { last: LAST });
+	await box(page).getByText('2 problems').click();
+	await answer(page, { ...COMPLETE, last: LAST });
+	await box(page).getByText('How to fix').click();
+	await scan(page).click();
+	await finish(page, COMPLETE);
+	await expect(box(page)).toContainText('81');
+	await expect(box(page).getByText('The page has two h1 headings.')).toBeVisible();
+	await expect(box(page).getByText('Use one <h1>.')).toBeHidden();
+});
+
 test('the panel fits in a narrow sidebar', async ({ page }) => {
 	await open(page, { last: LAST, modified: AT + 60, waiting: { scan: NEW_ID, when: '29 December 2026' } });
 	await update(page, { dirty: true });

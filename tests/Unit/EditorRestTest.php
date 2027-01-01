@@ -196,4 +196,27 @@ class EditorRestTest extends RestTestCase {
 		}
 		$this->assertFalse( ( $routes['/editor/report']['args']['scan']['validate_callback'] )( '../x' ) );
 	}
+
+	/** WordPress finds no post for the address of the blog page, and for the shop page of a shop plugin. */
+	public function test_the_score_of_a_blog_page_stays_with_the_page(): void {
+		Monkey\Functions\when( 'url_to_postid' )->justReturn( 0 );
+		$this->connect();
+		$this->list_has( self::REPORT_ID );
+		$this->client->request_result = report_fixture();
+		$this->assertSame( 'complete', $this->report( self::REPORT_ID )['state'] );
+		$this->options[ RecentReports::OPTION ] = array();
+		$this->options['genready_settings']     = array( 'reports_domain' => 'd1' );
+		$last                                   = $this->routes()->current( 5 )['last'];
+		$this->assertSame( array( self::REPORT_ID, 72, 1000 ), array( $last['id'], $last['score'], $last['at'] ) );
+		$this->assertIsInt( $last['problems'] );
+	}
+
+	public function test_a_scan_of_another_page_is_not_kept_with_this_one(): void {
+		$this->posts[6] = 'https://example.com/about/';
+		$this->connect();
+		$this->list_has( self::REPORT_ID );
+		$this->client->request_result = report_fixture();
+		$this->routes()->report( new FakeRequest( array( 'post' => 6, 'scan' => self::REPORT_ID ) ) );
+		$this->assertArrayNotHasKey( 6, $this->post_meta );
+	}
 }

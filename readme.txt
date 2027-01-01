@@ -27,7 +27,7 @@ No tool can promise a citation. GenReady shows the problems that make one less l
 * **Agents**: the standards that AI agents use.
 * **How AI sees this page**: a screenshot next to the text AI crawlers read.
 
-You can also scan from the editor. The GenReady panel scans the public version of the page you edit, and shows its problems and how to fix them next to your text.
+You can also scan from the editor. The GenReady panel scans the public version of the page you edit, and shows its score, its problems and how to fix them.
 
 The scan loads your page from the internet, as an AI crawler does. It can find a firewall that blocks AI crawlers, which a check inside WordPress can miss.
 
@@ -61,7 +61,7 @@ The plugin needs the GenReady service at [genready.ai](https://genready.ai/) to 
 What it sends, and when:
 
 * **Scans, accounts and fixes**: your site address, the plugin version and the WordPress version, plus the items below.
-* **A scan**, also from the editor: the page address. GenReady then loads that page. Your browser loads the screenshot from GenReady, which receives your IP address.
+* **A scan**, also from the editor: the page address. GenReady then loads that page. When you open an earlier result, the plugin asks GenReady for it. Your browser loads the screenshot from GenReady, which receives your IP address.
 * **"Create my free account"**: the email address you enter, the keys of your earlier results and a one-time code. GenReady asks your site for that code at `/wp-json/genready/v1/proof/`. An account without a password is deleted after 30 days.
 * **"Connect to GenReady"**: your admin email address, only if you tick that box. With "Use an API key", the key.
 * **The "Site issues" tab**: when an administrator opens it, the plugin asks GenReady for the last site scan, with the key of your site. It sends no page content.
@@ -142,7 +142,7 @@ On [GitHub](https://github.com/genready/genready-wordpress-plugin). It includes 
 == Changelog ==
 
 = 1.6.0 =
-* Scan from the editor: the new GenReady panel shows the score of the open page, its problems and how to fix them, next to your text. It works in the block editor and the classic editor.
+* Scan from the editor: the new GenReady panel shows the score of the open page, its problems and how to fix them. It works in the block editor and the classic editor.
 * The newest score of a page stays with the page, also when the scan is no longer in the list of recent scans.
 * The "Site issues" tab shows the address of a page such as `/?lang=de`, and no longer calls it "Home page".
 

@@ -48,9 +48,11 @@ final class PageScans {
 	 * @param int      $at       Unix time of the start of the scan.
 	 * @param string   $domain   The connected GenReady site, or '' for a scan without an account.
 	 * @param int|null $problems Number of problems, or null when it is not known.
+	 * @param int      $post_id  The post when the caller knows it. WordPress finds none for the address of the blog
+	 *                           page, or of the shop page of a shop plugin.
 	 */
-	public function remember( string $url, string $id, int $score, int $at, string $domain, ?int $problems ): void {
-		$post_id = PageUrl::post_id( $url );
+	public function remember( string $url, string $id, int $score, int $at, string $domain, ?int $problems, int $post_id = 0 ): void {
+		$post_id = $post_id > 0 ? $post_id : PageUrl::post_id( $url );
 		if ( 0 === $post_id || ! PageUrl::is_address_of( $url, $post_id ) ) {
 			return;
 		}

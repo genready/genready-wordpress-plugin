@@ -144,8 +144,9 @@ final class EditorRest {
 	 *                         summary()), 'problems' and 'link', the address of the full report.
 	 */
 	public function report( $request ) {
-		$id   = strtolower( (string) $request->get_param( 'scan' ) );
-		$time = $this->times( (int) $request->get_param( 'post' ) )[ $id ] ?? null;
+		$id      = strtolower( (string) $request->get_param( 'scan' ) );
+		$post_id = (int) $request->get_param( 'post' );
+		$time    = $this->times( $post_id )[ $id ] ?? null;
 		if ( null === $time ) {
 			return self::gone();
 		}
@@ -170,6 +171,7 @@ final class EditorRest {
 		foreach ( PageScans::problems( $report ) as $problem ) {
 			$problems[] = $problem + array( 'label' => 'fail' === $problem['verdict'] ? __( 'Fail', 'genready' ) : __( 'Warning', 'genready' ) );
 		}
+		$this->keep( $post_id, $id, $report['overall'], count( $problems ) );
 		return array(
 			'state'    => 'complete',
 			'last'     => self::summary(
@@ -186,14 +188,37 @@ final class EditorRest {
 	}
 
 	/**
+	 * Keep a score with the open post. Reports does the same for each report it reads, but it has only the address,
+	 * and WordPress finds no post for the address of the blog page. A scan of another page is not kept.
+	 *
+	 * @param int    $post_id  The open post.
+	 * @param string $id       Report ID.
+	 * @param int    $score    The AI readiness score.
+	 * @param int    $problems Number of problems.
+	 */
+	private function keep( int $post_id, string $id, int $score, int $problems ): void {
+		$entry = array_column( $this->recent(), null, 'id' )[ $id ] ?? null;
+		if ( null !== $entry && $entry['at'] > 0 ) {
+			$this->pages->remember( $entry['url'], $id, $score, $entry['at'], $this->domain(), $problems, $post_id );
+		}
+	}
+
+	/**
 	 * The newest scan of a post, from the database. It makes no request.
 	 *
 	 * @param int $post_id Post ID.
 	 * @return array See PageScans::latest().
 	 */
 	public function current( int $post_id ): array {
+		return $this->pages->latest( $post_id, $this->domain(), $this->recent() );
+	}
+
+	/**
+	 * The connected GenReady site, or ''.
+	 */
+	private function domain(): string {
 		$connection = $this->store->load();
-		return $this->pages->latest( $post_id, is_array( $connection ) ? (string) ( $connection['domain_id'] ?? '' ) : '', $this->recent() );
+		return is_array( $connection ) ? (string) ( $connection['domain_id'] ?? '' ) : '';
 	}
 
 	/**

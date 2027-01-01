@@ -2,8 +2,8 @@
  * GenReady in the editor: the last score of the open page, a scan, its problems and how to fix them.
  *
  * The same content shows in the box of the classic editor and in the panel of the block editor
- * (editor-panel.js). The state is in this script and not in the page: the block editor removes a closed
- * panel, and the scan goes on. Nothing here asks GenReady before a click, and nothing moves the focus away
+ * (editor-panel.js). The state is in this script and not in the page: the block editor removes the panel
+ * when a person closes it or clicks into the text. The scan goes on, and what was open is open again after that. Nothing here asks GenReady before a click, and nothing moves the focus away
  * from the text. Every text goes into the page as textContent.
  */
 ( function () {
@@ -44,6 +44,8 @@
 		problems: null, // Null until they are loaded.
 		problemsText: '', // What the list says instead of problems.
 		loading: false,
+		listOpen: false, // What was open when the editor removed the panel:
+		stepsOpen: [], // the list, and the "How to fix" of these problems (names).
 		link: '',
 	};
 	var view = null; // The parts of the mounted panel.
@@ -113,6 +115,7 @@
 		parts.score.append( parts.number, ' ', parts.band );
 		parts.waiting.append( parts.started, parts.show );
 		parts.list.append( parts.count, parts.problems );
+		parts.list.open = state.listOpen;
 		parts.list.addEventListener( 'toggle', loadProblems );
 		parts.root.append( parts.score, parts.when, parts.none, parts.changed, parts.waiting, parts.unsaved, parts.scan, parts.cost, parts.closed, parts.status, parts.list, parts.report );
 		node.textContent = '';
@@ -166,6 +169,8 @@
 		if ( problem.how ) {
 			var how = make( 'details', 'genready-editor__how' );
 			how.append( make( 'summary', null, __( 'How to fix', 'genready' ) ), make( 'p', null, problem.how ) );
+			how.open = state.stepsOpen.indexOf( problem.name ) !== -1;
+			how.genreadyName = problem.name;
 			item.appendChild( how );
 		}
 		return item;
@@ -263,6 +268,7 @@
 			last: Object.assign( {}, answer.last, { scan: id } ),
 			problems: Array.isArray( answer.problems ) ? answer.problems : [],
 			problemsText: '',
+			stepsOpen: [],
 			link: typeof answer.link === 'string' && /^https?:\/\//.test( answer.link ) ? answer.link : '',
 		};
 	}
@@ -341,6 +347,10 @@
 		},
 		unmount: function ( node ) {
 			if ( view && view.node === node ) {
+				state.listOpen = view.list.open;
+				state.stepsOpen = Array.from( view.problems.querySelectorAll( 'details[open]' ), function ( how ) {
+					return how.genreadyName;
+				} );
 				view = null;
 				node.textContent = '';
 			}
