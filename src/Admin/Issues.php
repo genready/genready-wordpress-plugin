@@ -103,24 +103,40 @@ final class Issues {
 	}
 
 	/**
-	 * One problem of the list, or null.
-	 *
-	 * @param string $id ID of the problem.
-	 */
-	public function find( string $id ): ?array {
-		foreach ( $this->data()['list']['issues'] ?? array() as $issue ) {
-			if ( $issue['id'] === $id ) {
-				return $issue;
-			}
-		}
-		return null;
-	}
-
-	/**
 	 * Forget the list, so the next load asks GenReady again.
 	 */
 	public function forget(): void {
 		delete_transient( self::CACHE );
+	}
+
+	/**
+	 * The name of a severity. Plain text.
+	 *
+	 * @param string $severity One of SEVERITIES.
+	 */
+	public static function severity_label( string $severity ): string {
+		$labels = array(
+			'critical' => __( 'Critical', 'genready' ),
+			'high'     => __( 'High', 'genready' ),
+			'medium'   => __( 'Medium', 'genready' ),
+			'low'      => __( 'Low', 'genready' ),
+		);
+		return $labels[ $severity ] ?? $labels['medium'];
+	}
+
+	/**
+	 * How many pages have a problem. Plain text. The server estimates the number when it did not scan all pages.
+	 *
+	 * @param array $issue Problem with count and exact.
+	 */
+	public static function count_text( array $issue ): string {
+		$count = $issue['count'];
+		if ( 0 === $count ) {
+			return __( 'Whole site', 'genready' );
+		}
+		/* translators: %s: number of pages. */
+		$text = $issue['exact'] ? _n( '%s page', '%s pages', $count, 'genready' ) : _n( 'About %s page', 'About %s pages', $count, 'genready' );
+		return sprintf( $text, number_format_i18n( $count ) );
 	}
 
 	/**

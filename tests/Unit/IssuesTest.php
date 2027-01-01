@@ -176,14 +176,6 @@ class IssuesTest extends TestCase {
 		$this->assertCount( 3, $this->client->requests );
 	}
 
-	public function test_find_gives_one_problem_or_null(): void {
-		$this->assertNull( $this->issues()->find( 'check-ai-access' ), 'not connected' );
-		$this->connect();
-		$this->answers( array( self::PLAN => fix_plan_fixture() ) );
-		$this->assertSame( 'AI Access Rules', $this->issues()->find( 'check-ai-access' )['name'] );
-		$this->assertNull( $this->issues()->find( 'gone' ) );
-	}
-
 	public function test_an_answer_with_wrong_fields_gives_a_shorter_list(): void {
 		$this->assertSame( array(), Issues::summarize( array( 'actions' => 'x', 'blockedRun' => 'x' ) )['issues'] );
 		$long = array_fill( 0, 60, 'https://example.com/' );

@@ -110,7 +110,7 @@ seed pro
 
 # admin.js busy states: a page without WordPress, no Playground needed.
 start=$(date +%s)
-if (cd "$E2E_DIR" && npx playwright test specs/admin-busy.spec.ts specs/bots-ui.spec.ts specs/onboarding-ui.spec.ts specs/overview-ui.spec.ts); then
+if (cd "$E2E_DIR" && npx playwright test specs/admin-busy.spec.ts specs/bots-ui.spec.ts specs/issues-ui.spec.ts specs/onboarding-ui.spec.ts specs/overview-ui.spec.ts); then
 	printf '| %-30s | %-26s | %-3s | PASS | %4ss |\n' "browser specs (no WordPress)" "-" "-" "$(($(date +%s) - start))" | tee -a "$SUMMARY"
 else
 	printf '| %-30s | %-26s | %-3s | FAIL | %4ss |\n' "browser specs (no WordPress)" "-" "-" "$(($(date +%s) - start))" | tee -a "$SUMMARY"

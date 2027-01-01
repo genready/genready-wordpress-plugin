@@ -3,6 +3,7 @@ namespace GenReady\Tests\Unit;
 
 use Brain\Monkey;
 use GenReady\Admin\FixCards;
+use GenReady\Admin\Issues;
 use GenReady\Admin\Page;
 use GenReady\Admin\RecentReports;
 use GenReady\Admin\Reports;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once dirname( __DIR__ ) . '/fixtures/doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/fix-doubles.php';
+require_once dirname( __DIR__ ) . '/fixtures/fix-plan.php';
 require_once dirname( __DIR__ ) . '/fixtures/rest-doubles.php';
 require_once dirname( __DIR__ ) . '/fixtures/bots-screen.php';
 
@@ -100,9 +102,10 @@ class PageTest extends TestCase {
 		$caches = new RecordingCaches();
 		$seo    = new SeoPlugins( $files );
 		$scans  = $this->scans();
+		$reports = new Reports( $this->store, $this->client, $scans );
 		return new Page(
 			$this->store,
-			new Reports( $this->store, $this->client, $scans ),
+			$reports,
 			$this->cards ?? new class( $this->card_list, $fixes, new RobotsFix( $fixes, $files, $this->client, $caches, 'd1' ), new LlmsTxtFix( $fixes, $files, $this->client, $caches, $seo, 'd1' ), new JsonLdFix( $fixes, $this->client, $caches, $seo, 'd1' ), $files ) extends FixCards {
 				/** @var array[] */
 				private $list;
@@ -118,6 +121,7 @@ class PageTest extends TestCase {
 				}
 			},
 			$scans,
+			new Issues( $this->store, $this->client, $reports ),
 			function (): array {
 				++$this->bots_reads;
 				return $this->screen_data();
@@ -155,6 +159,7 @@ class PageTest extends TestCase {
 		Monkey\Functions\when( 'home_url' )->alias( function ( $p = '' ) { return 'https://example.com' . $p; } );
 		Monkey\Functions\when( 'wp_parse_url' )->alias( function ( $u, $c = -1 ) { return parse_url( $u, $c ); } );
 		Monkey\Functions\when( 'get_posts' )->justReturn( array( 2 ) );
+		Monkey\Functions\when( 'number_format_i18n' )->alias( 'number_format' );
 		Monkey\Functions\when( 'get_permalink' )->justReturn( 'https://example.com/sample-page/' );
 		Monkey\Functions\when( 'wp_get_current_user' )->justReturn( (object) array( 'user_email' => 'admin@example.com' ) );
 		Monkey\Functions\when( 'is_email' )->alias( function ( $e ) { return false !== filter_var( $e, FILTER_VALIDATE_EMAIL ) ? $e : false; } );
@@ -282,7 +287,7 @@ class PageTest extends TestCase {
 				return array();
 			}
 		};
-		$page   = new Page( $this->store, new Reports( $this->store, $client ), $cards, new AnonymousScans( $this->store, $client ) );
+		$page   = new Page( $this->store, new Reports( $this->store, $client ), $cards, new AnonymousScans( $this->store, $client ), new Issues( $this->store, $client, new Reports( $this->store, $client ) ) );
 		$page->register();
 		$this->assertSame( array( $page, 'prepare' ), $hooks['load-settings_page_genready'] );
 
@@ -610,6 +615,33 @@ class PageTest extends TestCase {
 		$page->prepare();
 		$page->enqueue( 'settings_page_genready' );
 		$this->assertSame( 0, $this->bots_reads, 'The scripts do not need it.' );
+	}
+
+	public function test_the_site_issues_tab_comes_after_the_overview(): void {
+		$html = $this->render( array( 'tab' => 'issues' ) );
+		preg_match_all( '/class="nav-tab[^>]*>([^<]+)</', $html, $tabs );
+		$this->assertSame( array( 'Overview', 'Site issues', 'AI bots', 'Account' ), $tabs[1] );
+		$this->assertStringContainsString( 'tab=issues" class="nav-tab nav-tab-active" aria-current="page">Site issues</a>', $html );
+		$this->assertStringContainsString( 'Connect your GenReady account to see the results here.', $html );
+		$this->assertSame( array(), $this->client->requests, 'no call without a connection' );
+	}
+
+	public function test_only_the_site_issues_tab_reads_the_site_issues(): void {
+		$this->store->save( array( 'method' => 'api_key', 'api_key' => 'gr_live_abcdefghijklmnop', 'domain_id' => 'd1' ) );
+		$this->client->request_result = fix_plan_fixture();
+		foreach ( array( 'overview', 'bots', 'connection' ) as $tab ) {
+			if ( 'bots' === $tab ) {
+				Monkey\Functions\when( 'wp_sprintf' )->alias( function ( $pattern, $list ) { return implode( ', ', $list ); } );
+			}
+			$this->render( array( 'tab' => $tab ), true );
+		}
+		$this->assertNotContains( 'genready-issues', $this->scripts );
+		$this->assertStringNotContainsString( 'fix-plan', implode( ' ', array_column( $this->client->requests, 1 ) ) );
+		$this->client->requests = array();
+		$html                   = $this->render( array( 'tab' => 'issues' ), true );
+		$this->assertSame( array( '/api/v1/domains/d1/fix-plan' ), array_column( $this->client->requests, 1 ) );
+		$this->assertContains( 'genready-issues', $this->scripts );
+		$this->assertStringContainsString( 'Heading Structure', $html );
 	}
 
 	public function test_plugins_notice_hides_after_a_stored_scan(): void {

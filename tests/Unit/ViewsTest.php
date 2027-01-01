@@ -2,10 +2,12 @@
 namespace GenReady\Tests\Unit;
 
 use Brain\Monkey;
+use GenReady\Admin\Issues;
 use GenReady\Admin\Page;
 use GenReady\Admin\Reports;
 use PHPUnit\Framework\TestCase;
 
+require_once dirname( __DIR__ ) . '/fixtures/fix-plan.php';
 require_once dirname( __DIR__ ) . '/fixtures/rest-doubles.php';
 
 class ViewsTest extends TestCase {
@@ -37,6 +39,7 @@ class ViewsTest extends TestCase {
 			}
 		);
 		Monkey\Functions\when( 'get_option' )->justReturn( 'Y-m-d' );
+		Monkey\Functions\when( 'number_format_i18n' )->alias( 'number_format' );
 		Monkey\Functions\when( 'checked' )->alias( function ( $a, $b = true, $echo = true ) { $out = $a === $b ? ' checked="checked"' : ''; if ( $echo ) { echo $out; } return $out; } );
 		Monkey\Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
 		Monkey\Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
@@ -505,5 +508,80 @@ class ViewsTest extends TestCase {
 		$this->assert_safe( $html );
 		$this->assertStringContainsString( 'list="genready-pages"', $html );
 		$this->assertStringContainsString( 'novalidate', $html );
+	}
+
+	private function issues_view( array $data ): string {
+		$html = Page::view( 'issues', array( 'data' => $data + array( 'domain_id' => 'd1' ) ) );
+		$this->assert_safe( $html );
+		$this->assertStringContainsString( 'id="genready-issues"', $html );
+		return $html;
+	}
+
+	private function issues_list( array $extra = array() ): string {
+		return $this->issues_view( array( 'state' => 'list', 'list' => Issues::summarize( fix_plan_fixture( $extra ) ) ) );
+	}
+
+	public function test_the_site_issues_are_safe_and_complete(): void {
+		$html = $this->issues_list();
+		$text = preg_replace( '/\s+/', ' ', strip_tags( $html ) );
+		foreach ( array( 'Site scan of 2026-12-28.', '42 pages scanned.', 'GenReady could not scan 1 page.', 'Critical', 'High', 'Medium', 'About 12 pages', '3 pages', 'Whole site', 'Use one &lt;h1&gt;', 'Start a new site scan on genready.ai' ) as $part ) {
+			$this->assertStringContainsString( $part, $text );
+		}
+		$this->assertSame( 3, substr_count( $html, '<summary>How to fix</summary>' ) );
+		$this->assertStringContainsString( 'href="https://example.com/wp-admin/options-general.php?page=genready#genready-robots"', $html );
+		$this->assertStringContainsString( 'href="https://example.com/wp-admin/options-general.php?page=genready#genready-llms"', $html );
+		$this->assertStringContainsString( 'href="https://genready.ai/dashboard/domains/d1"', $html );
+		$this->assertStringContainsString( 'data-genready-issues="refresh"', $html );
+		$this->assertStringNotContainsString( 'genready-gap', $html, 'no warning' );
+		// The blocked bots have a number but no addresses, and llms.txt is about the whole site.
+		$this->assertSame( 1, substr_count( $html, 'data-genready-issue=' ) );
+		$this->assertStringContainsString( 'data-genready-issue="issue-heading-structure"', $html );
+	}
+
+	public function test_an_empty_site_scan_says_what_it_could_not_check(): void {
+		$html = $this->issues_list( array( 'actions' => array(), 'analyzedAt' => null ) );
+		$this->assertStringContainsString( 'The last site scan found no problems.', $html );
+		$this->assertStringNotContainsString( 'Site scan of', $html, 'no date' );
+		$this->assertStringNotContainsString( 'robots.txt', $html );
+		$html = $this->issues_list( array( 'actions' => array(), 'accessUnverified' => true ) );
+		$this->assertStringContainsString( 'The last site scan found no problems.', $html );
+		$this->assertStringContainsString( 'GenReady could not check if your robots.txt lets AI bots in.', $html );
+	}
+
+	public function test_a_blocked_newest_site_scan_shows_the_one_before_it(): void {
+		$html = $this->issues_list( array( 'blockedRun' => array( 'error' => 'This site does not allow us. ' . self::XSS ) ) );
+		$this->assertStringContainsString( 'The newest site scan did not work, so you see the one before it.', $html );
+		$this->assertStringContainsString( 'This site does not allow us.', $html );
+		$this->assertStringContainsString( 'Heading Structure', $html );
+	}
+
+	/** @dataProvider issue_states */
+	public function test_each_state_without_a_list_has_its_text_and_link( array $data, string $text, string $link, string $href ): void {
+		$html = $this->issues_view( $data );
+		$this->assertStringContainsString( $text, $html );
+		$this->assertMatchesRegularExpression( '#<a class="button[^"]*" href="' . preg_quote( $href, '#' ) . '"[^>]*>' . preg_quote( $link, '#' ) . '</a>#', $html );
+		$this->assertStringNotContainsString( 'data-genready-issues="refresh"', $html );
+	}
+
+	public static function issue_states(): array {
+		$site = 'https://genready.ai/dashboard/domains/d1';
+		$page = 'https://example.com/wp-admin/options-general.php?page=genready';
+		return array(
+			'disconnected' => array( array( 'state' => 'disconnected' ), 'Site scans are part of the paid plans. Connect your GenReady account to see the results here.', 'Go to the Overview', $page ),
+			'upgrade'      => array( array( 'state' => 'upgrade' ), 'It is part of the paid plans.', 'See the plans', 'https://genready.ai/pricing' ),
+			'none'         => array( array( 'state' => 'none' ), 'No site scan yet. Start one on genready.ai, and its results show here.', 'Start a site scan on genready.ai', $site ),
+			'running'      => array( array( 'state' => 'running' ), 'The site scan is not finished yet.', 'Open this site on genready.ai', $site ),
+			'failed'       => array( array( 'state' => 'failed' ), 'The last site scan did not finish.', 'Start a site scan on genready.ai', $site ),
+			'refused'      => array( array( 'state' => 'refused', 'message' => 'Not allowed ' . self::XSS ), 'Not allowed &lt;script&gt;', 'Open this site on genready.ai', $site ),
+			'error'        => array( array( 'state' => 'error', 'message' => 'GenReady did not answer. Try again.' ), 'GenReady did not answer. Try again.', 'Try again', $page . '&amp;tab=issues' ),
+		);
+	}
+
+	public function test_the_count_says_when_it_is_an_estimate(): void {
+		$issue = array( 'count' => 1, 'exact' => true );
+		$this->assertSame( '1 page', Issues::count_text( $issue ) );
+		$this->assertSame( 'About 1 page', Issues::count_text( array( 'exact' => false ) + $issue ) );
+		$this->assertSame( '1,200 pages', Issues::count_text( array( 'count' => 1200 ) + $issue ) );
+		$this->assertSame( 'Whole site', Issues::count_text( array( 'count' => 0 ) + $issue ) );
 	}
 }
