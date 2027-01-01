@@ -98,6 +98,25 @@ class EditorRestTest extends RestTestCase {
 		$this->assertSame( GENREADY_API_BASE . '/report/' . self::REPORT_ID, $result['link'] );
 	}
 
+	public function test_a_second_scan_says_what_changed(): void {
+		$this->connect();
+		$this->list_has( self::REPORT_ID );
+		$this->client->request_result = report_fixture();
+		$first                        = $this->report( self::REPORT_ID );
+		$this->assertNull( $first['last']['progress'] );
+
+		$this->list_has( self::OTHER_ID, null, 1060 );
+		$better                                = report_fixture( array( 'reportId' => self::OTHER_ID ) );
+		$better['scores']['overall']           = 85;
+		$better['scores']['details']           = array_map( static function ( $detail ) { return array( 'verdict' => 'pass' ) + $detail; }, $better['scores']['details'] );
+		$this->client->request_result          = $better;
+		$progress                              = $this->report( self::OTHER_ID )['last']['progress'];
+		$this->assertSame( array( '13 points higher than in the scan before (72)', 'up' ), array( $progress['text'], $progress['tone'] ) );
+		$this->assertContains( 'Schema Markup', $progress['lists'][0]['names'] );
+		$this->assertCount( 1, $progress['lists'] );
+		$this->assertSame( $progress, $this->report( self::OTHER_ID )['last']['progress'], 'the same scan again' );
+	}
+
 	public function test_without_an_account_the_full_report_opens_in_wordpress(): void {
 		$this->scans()->remember( self::REPORT_ID, self::PAGE, self::TOKEN );
 		$this->client->public_result = report_fixture();

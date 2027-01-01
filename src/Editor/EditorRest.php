@@ -185,7 +185,8 @@ final class EditorRest {
 					'score'    => $report['overall'],
 					'problems' => count( $problems ),
 					'at'       => $time > 0 ? $time : $report['scanned_at'],
-				)
+				),
+				$this->before( $post_id, $id )
 			),
 			'problems' => $problems,
 			'link'     => null === $this->store->load() ? admin_url( 'options-general.php?page=' . Page::SLUG . '&scan=' . $id ) : $report['report_link'],
@@ -254,12 +255,25 @@ final class EditorRest {
 	}
 
 	/**
+	 * The scan before the newest scan of a post, from the database.
+	 *
+	 * @param int    $post_id Post ID.
+	 * @param string $id      The newest scan.
+	 * @return array|null See PageScans::progress().
+	 */
+	public function before( int $post_id, string $id ): ?array {
+		return $this->pages->progress( $id, $post_id, $this->domain(), $this->recent() );
+	}
+
+	/**
 	 * What the panel shows of a scan.
 	 *
-	 * @param array|null $last 'last' of current(), or null.
-	 * @return array|null array( 'score', 'band', 'bandClass', 'problems', 'at', 'when' ).
+	 * @param array|null $last   'last' of current(), or null.
+	 * @param array|null $before before(), or null.
+	 * @return array|null array( 'score', 'band', 'bandClass', 'problems', 'at', 'when', 'progress' ). The last one
+	 *                    is from Progress::text().
 	 */
-	public static function summary( ?array $last ): ?array {
+	public static function summary( ?array $last, ?array $before = null ): ?array {
 		if ( null === $last ) {
 			return null;
 		}
@@ -271,6 +285,7 @@ final class EditorRest {
 			'problems'  => $last['problems'],
 			'at'        => $last['at'],
 			'when'      => self::date( $last['at'] ),
+			'progress'  => Progress::text( $last['score'], $last['at'], $before ),
 		);
 	}
 

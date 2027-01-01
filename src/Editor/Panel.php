@@ -155,7 +155,7 @@ final class Panel {
 			'statuses'  => array_values( get_post_stati( array( 'public' => true ) ) ),
 			// 0 for a new post: its time is 0000-00-00.
 			'modified'  => max( 0, (int) strtotime( $post->post_modified_gmt . ' UTC' ) ),
-			'last'      => null === $last ? null : EditorRest::summary( $last ) + array( 'scan' => $last['id'] ),
+			'last'      => null === $last ? null : EditorRest::summary( $last, $this->rest->before( $post->ID, $last['id'] ) ) + array( 'scan' => $last['id'] ),
 			'waiting'   => null === $waiting ? null : array(
 				'scan' => $waiting['id'],
 				'when' => EditorRest::date( $waiting['at'] ),

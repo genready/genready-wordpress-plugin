@@ -82,6 +82,52 @@ test('opening the editor asks for nothing and shows the stored score', async ({ 
 	expect(await calls()).toEqual([]);
 });
 
+const PROGRESS = {
+	text: '9 points higher than in the scan before (72)',
+	tone: 'up',
+	note: '',
+	lists: [
+		{ label: '2 problems solved', names: ['Meta Freshness', '<img src=x onerror=alert(1)>'] },
+		{ label: '1 new problem', names: ['LLM File'] },
+	],
+};
+
+test('a second scan shows what changed', async ({ page }) => {
+	await open(page, { last: LAST });
+	await expect(box(page).locator('.genready-editor__progress')).toBeHidden(); // The first scan.
+	await scan(page).click();
+	await finish(page, { ...COMPLETE, last: { ...COMPLETE.last, progress: PROGRESS } });
+	await expect(box(page).getByText(PROGRESS.text)).toBeVisible();
+	await expect(box(page).getByRole('status')).not.toContainText('points');
+	await expect(box(page).getByText('Meta Freshness')).toBeHidden();
+	await box(page).getByText('2 problems solved').click();
+	await expect(box(page).getByText('Meta Freshness')).toBeVisible();
+	await expect(box(page).getByText('<img src=x onerror=alert(1)>')).toBeVisible();
+	await expect(box(page).locator('img')).toHaveCount(0);
+	await expect(box(page).getByText('LLM File')).toBeHidden();
+	await ui(page, 'unmount'); // The person clicks into the text, and back.
+	await ui(page, 'mount');
+	await expect(box(page).getByText('Meta Freshness')).toBeVisible();
+	await expect(box(page).getByText('LLM File')).toBeHidden();
+});
+
+test('the list of solved problems stays open when the list of problems loads', async ({ page }) => {
+	await open(page, { last: { ...LAST, progress: PROGRESS } });
+	await box(page).getByText('2 problems solved').click();
+	await box(page).getByText('2 problems', { exact: true }).click();
+	await answer(page, { ...COMPLETE, last: { ...LAST, progress: PROGRESS } });
+	await expect(box(page).getByText('Heading Structure')).toBeVisible();
+	await expect(box(page).getByText('Meta Freshness')).toBeVisible();
+});
+
+test('a small move without a changed check has a note', async ({ page }) => {
+	await open(page, { last: { ...LAST, progress: { text: '2 points higher than in the scan before (70)', tone: 'up', note: 'No check changed its result.', lists: [] } } });
+	await expect(box(page).getByText('No check changed its result.')).toBeVisible();
+	await expect(box(page).locator('.genready-editor__progress details')).toHaveCount(0);
+	await update(page, { last: LAST });
+	await expect(box(page).locator('.genready-editor__progress')).toBeHidden();
+});
+
 test('a page without a scan says so, and without an account the free scans', async ({ page }) => {
 	await open(page, { connected: false });
 	await expect(box(page)).toContainText('GenReady has not scanned this page yet.');

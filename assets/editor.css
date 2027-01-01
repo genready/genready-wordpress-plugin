@@ -39,6 +39,28 @@
 .genready-editor .genready-band--poor { color: #c2410c; }
 .genready-editor .genready-band--fail { color: #b91c1c; }
 
+.genready-editor .genready-editor__moved {
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+
+.genready-editor__moved--up { color: #047857; }
+.genready-editor__moved--down { color: #b45309; }
+
+.genready-editor__progress {
+	margin-bottom: 8px;
+}
+
+.genready-editor__progress ul {
+	list-style: disc;
+	margin: 4px 0 8px;
+	padding-left: 20px;
+}
+
+.genready-editor__progress li {
+	margin: 0;
+}
+
 .genready-editor__quiet {
 	color: #50575e;
 }
