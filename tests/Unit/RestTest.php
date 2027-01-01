@@ -601,6 +601,13 @@ class RestTest extends RestTestCase {
 		$this->assertSame( array(), $this->client->requests );
 	}
 
+	public function test_disconnect_forgets_the_site_issues(): void {
+		$this->connect();
+		$this->transients['genready_issues_cache'] = array( 'domain_id' => 'd1' );
+		$this->rest()->disconnect( new FakeRequest() );
+		$this->assertArrayNotHasKey( 'genready_issues_cache', $this->transients );
+	}
+
 	public function test_disconnect_keeps_applied_fixes(): void {
 		$this->connect();
 		$record = array( 'mode' => 'virtual', 'content' => "User-agent: GPTBot\n", 'base_sha256' => str_repeat( 'a', 64 ), 'status' => 'applied' );

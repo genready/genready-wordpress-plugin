@@ -68,8 +68,9 @@ class ReadmeTest extends TestCase {
 	public function test_the_screenshots_start_with_the_score_and_each_has_a_text(): void {
 		preg_match_all( '/^(\d+)\. (.+)$/m', $this->sections()['Screenshots'], $found );
 		$this->assertStringStartsWith( 'The AI readiness score', $found[2][0] );
-		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bots visited your site', $found[2][4] );
-		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bot your site refuses', $found[2][5] );
+		$this->assertStringStartsWith( 'The "Site issues" tab', $found[2][2] );
+		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bots visited your site', $found[2][5] );
+		$this->assertStringStartsWith( 'The "AI bots" tab: which AI bot your site refuses', $found[2][6] );
 		$files = glob( dirname( __DIR__, 2 ) . '/.wordpress-org/screenshot-*.png' );
 		$this->assertSame( range( 1, count( $files ) ), array_map( 'intval', $found[1] ) );
 	}
@@ -80,11 +81,20 @@ class ReadmeTest extends TestCase {
 		$this->assertSame( 1, preg_match_all( '/^= \d+\.\d+\.\d+ =$/m', $this->sections()['Changelog'] ) );
 		$this->assertStringContainsString( 'https://plugins.svn.wordpress.org/genready/trunk/changelog.txt', $this->sections()['Changelog'] );
 		$old = (string) file_get_contents( dirname( __DIR__, 2 ) . '/changelog.txt' );
-		$this->assertSays( array( '= ' . GENREADY_VERSION . ' =', '= 1.4.1 =', '= 1.4.0 =', '= 1.3.1 =', '= 1.3.0 =', '= 1.2.3 =' ), $old );
+		$this->assertSays( array( '= ' . GENREADY_VERSION . ' =', '= 1.4.2 =', '= 1.4.1 =', '= 1.4.0 =', '= 1.3.1 =', '= 1.3.0 =', '= 1.2.3 =' ), $old );
 	}
 
 	public function test_the_old_promise_about_contact_is_gone(): void {
 		$this->assertStringNotContainsString( 'it contacts GenReady only when an administrator opens or uses the GenReady page, or deletes the plugin.', $this->readme() );
+	}
+
+	public function test_the_listing_names_the_fix_texts_and_the_site_issues(): void {
+		$this->assertStringContainsString( '* With a free account: ' . \GenReady\Admin\Page::FREE_SCANS . ' scans a month', file_get_contents( dirname( __DIR__, 2 ) . '/readme.txt' ) );
+		$this->assertSays( array( 'Most content and crawlability problems also say how to fix them.' ), $this->sections()['Description'] );
+		$paid = $this->part( 'Fixes with GenReady Pro and Agency' );
+		$this->assertSays( array( 'you can scan your whole site once a week, on genready.ai', '"Site issues" tab' ), $paid );
+		$this->assertStringNotContainsString( 'also scan your whole site', $paid );
+		$this->assertSays( array( '**The "Site issues" tab**', 'asks GenReady for the last site scan', 'It sends no page content.' ), $this->sections()['External services'] );
 	}
 
 	public function test_external_services_describes_the_bot_check(): void {

@@ -185,7 +185,7 @@
 }
 
 .genready-check {
-	align-items: center;
+	align-items: flex-start;
 	border-top: 1px solid #f0f0f1;
 	display: flex;
 	flex-wrap: wrap;
@@ -205,6 +205,13 @@
 	color: var(--genready-muted);
 }
 
+.genready-how p {
+	margin: 4px 0 0;
+	max-width: 70ch;
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
 .genready-verdict {
 	border-radius: 3px;
 	font-size: 12px;
@@ -215,8 +222,46 @@
 }
 
 .genready-check--pass .genready-verdict { background: #edfaef; color: #00450c; }
-.genready-check--warn .genready-verdict { background: #fcf9e8; color: #614200; }
-.genready-check--fail .genready-verdict { background: #fcf0f1; color: #8a2424; }
+.genready-check--warn .genready-verdict,
+.genready-check--medium .genready-verdict { background: #fcf9e8; color: #614200; }
+.genready-check--fail .genready-verdict,
+.genready-check--high .genready-verdict { background: #fcf0f1; color: #8a2424; }
+.genready-check--critical .genready-verdict { background: #8a2424; color: #fff; }
+.genready-check--low .genready-verdict { background: #f0f0f1; color: #50575e; }
+
+/* Site issues */
+
+.genready-issues__top {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	justify-content: space-between;
+	margin: 0 0 12px;
+}
+
+.genready-issues__top p {
+	margin: 0;
+}
+
+.genready-issues__count {
+	color: var(--genready-muted);
+	white-space: nowrap;
+}
+
+.genready-issues__pages {
+	list-style: none;
+	margin: 4px 0 0;
+	padding: 0;
+}
+
+.genready-issues__pages li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 12px;
+	margin: 0 0 4px;
+	overflow-wrap: anywhere;
+}
 
 .genready-footer {
 	align-items: center;
@@ -608,16 +653,19 @@
 	overflow-wrap: anywhere;
 }
 
+.genready-how summary,
 .genready-bots summary {
 	color: #2271b1;
 	cursor: pointer;
 	width: fit-content;
 }
 
+.genready-how summary:hover,
 .genready-bots summary:hover {
 	color: #135e96;
 }
 
+.genready-how summary:focus-visible,
 .genready-bots summary:focus-visible,
 .genready-bots__confirm:focus-visible {
 	box-shadow: 0 0 0 2px #2271b1;

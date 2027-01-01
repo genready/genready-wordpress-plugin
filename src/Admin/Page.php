@@ -17,7 +17,7 @@ use GenReady\Verification\MetaTag;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers Settings → GenReady with the Overview, AI bots and Account tabs
+ * Registers Settings → GenReady with the Overview, Site issues, AI bots and Account tabs
  * (the fix cards sit on the Overview, under the results),
  * loads the script and style on that page only, and shows the one notice on
  * the Plugins screen.
@@ -28,12 +28,12 @@ final class Page {
 	/** Hook suffix of the page. */
 	const HOOK = 'settings_page_genready';
 	/** The tabs, in order. The Account tab keeps the slug "connection". */
-	const TABS = array( 'overview', 'bots', 'connection' );
+	const TABS = array( 'overview', 'issues', 'bots', 'connection' );
 	/** Views that view() may render. */
-	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner', 'bots', 'bots-off', 'bots-line', 'bots-rules', 'bots-groups', 'bots-visitors' );
+	const VIEWS = array( 'overview', 'fixes', 'connection', 'start', 'scan-form', 'recent', 'banner', 'issues', 'bots', 'bots-off', 'bots-line', 'bots-rules', 'bots-groups', 'bots-visitors' );
 
 	/** Scans a month of the free GenReady plan: its API credits (apiCallsPerMonth in the server's shared/plans.ts). */
-	const FREE_SCANS = 25;
+	const FREE_SCANS = 100;
 
 	/**
 	 * Token storage.
@@ -59,6 +59,12 @@ final class Page {
 	 * @var AnonymousScans
 	 */
 	private $scans;
+	/**
+	 * The problems of the whole site. It can call GenReady, so only its tab reads it.
+	 *
+	 * @var Issues
+	 */
+	private $issues;
 	/**
 	 * Reads the data of the tab "AI bots". It reads the database and files, so only that tab calls it.
 	 *
@@ -97,13 +103,15 @@ final class Page {
 	 * @param Reports        $reports Report and account data.
 	 * @param FixCards       $cards   Fix cards.
 	 * @param AnonymousScans $scans   Scans made without an account.
+	 * @param Issues         $issues  The problems of the whole site.
 	 * @param callable|null  $bots    Returns Report::data(), for the tests.
 	 */
-	public function __construct( TokenStore $store, Reports $reports, FixCards $cards, AnonymousScans $scans, ?callable $bots = null ) {
+	public function __construct( TokenStore $store, Reports $reports, FixCards $cards, AnonymousScans $scans, Issues $issues, ?callable $bots = null ) {
 		$this->store   = $store;
 		$this->reports = $reports;
 		$this->cards   = $cards;
 		$this->scans   = $scans;
+		$this->issues  = $issues;
 		$this->bots    = $bots ?? static function (): array {
 			return Report::create()->data( time() );
 		};
@@ -190,6 +198,10 @@ final class Page {
 			wp_enqueue_script( 'genready-onboarding', plugins_url( 'assets/onboarding.js', GENREADY_FILE ), array( 'genready-admin', 'wp-api-fetch', 'wp-i18n' ), self::asset_version( 'assets/onboarding.js' ), true );
 			wp_set_script_translations( 'genready-onboarding', 'genready' );
 		}
+		if ( 'issues' === $this->tab() ) {
+			wp_enqueue_script( 'genready-issues', plugins_url( 'assets/issues.js', GENREADY_FILE ), array( 'genready-admin', 'wp-i18n' ), self::asset_version( 'assets/issues.js' ), true );
+			wp_set_script_translations( 'genready-issues', 'genready' );
+		}
 		if ( 'bots' === $this->tab() ) {
 			wp_enqueue_script( 'genready-bots', plugins_url( 'assets/bots.js', GENREADY_FILE ), array( 'genready-admin', 'wp-i18n' ), self::asset_version( 'assets/bots.js' ), true );
 			wp_set_script_translations( 'genready-bots', 'genready' );
@@ -241,6 +253,7 @@ final class Page {
 		echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__( 'GenReady sections', 'genready' ) . '">';
 		$labels = array(
 			'overview'   => __( 'Overview', 'genready' ),
+			'issues'     => __( 'Site issues', 'genready' ),
 			'bots'       => __( 'AI bots', 'genready' ),
 			'connection' => __( 'Account', 'genready' ),
 		);
@@ -308,6 +321,9 @@ final class Page {
 	 * @param bool   $connected Whether the site is connected.
 	 */
 	private function view_data( string $tab, bool $connected ): array {
+		if ( 'issues' === $tab ) {
+			return array( 'data' => $this->issues->data() );
+		}
 		if ( 'bots' === $tab ) {
 			return array(
 				'data' => ( $this->bots )(),

@@ -32,7 +32,7 @@ export async function login(page: Page, user = 'admin'): Promise<void> {
 }
 
 /** Open a GenReady tab. `site` is a sub-site path such as '/site2' on a multisite network. */
-export async function openGenReady(page: Page, tab: 'overview' | 'fixes' | 'connection' | 'bots' = 'overview', site = ''): Promise<void> {
+export async function openGenReady(page: Page, tab: 'overview' | 'fixes' | 'connection' | 'issues' | 'bots' = 'overview', site = ''): Promise<void> {
 	const url = `${site}/wp-admin/options-general.php?page=genready&tab=${tab}`;
 	await page.goto(url);
 	if (!page.url().includes('page=genready')) {

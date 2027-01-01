@@ -91,6 +91,14 @@ class PageUrlTest extends TestCase {
 		$this->assertSame( '/pricing/', PageUrl::label( 'https://example.com/pricing/' ) );
 	}
 
+	public function test_a_label_is_readable_in_other_alphabets(): void {
+		$this->assertSame( '/цени/', PageUrl::label( 'https://example.com/%D1%86%D0%B5%D0%BD%D0%B8/' ) );
+		// No text, a control character and a character that turns the direction stay as they are.
+		foreach ( array( '/%FF/', '/a%0Ab/', '/%E2%80%AEgnp/' ) as $path ) {
+			$this->assertSame( $path, PageUrl::label( 'https://example.com' . $path ) );
+		}
+	}
+
 	public function test_suggestions_are_published_pages_and_posts_without_a_password(): void {
 		$args = null;
 		Monkey\Functions\expect( 'get_posts' )->once()->andReturnUsing(
@@ -119,5 +127,35 @@ class PageUrlTest extends TestCase {
 		$this->assertSame( 'modified', $args['orderby'] );
 		$this->assertSame( 'DESC', $args['order'] );
 		$this->assertSame( 'ids', $args['fields'] );
+	}
+
+	/** /pricing/ is post 5, as url_to_postid() finds it with each scheme and with www. */
+	private function posts(): void {
+		Monkey\Functions\when( 'url_to_postid' )->alias( function ( $url ) { return '/pricing/' === parse_url( $url, PHP_URL_PATH ) ? 5 : 0; } );
+	}
+
+	public function test_the_edit_link_of_a_page(): void {
+		$this->posts();
+		Monkey\Functions\when( 'get_edit_post_link' )->alias( function ( $id, $context ) { return 'raw' === $context ? "https://example.com/wp-admin/post.php?post=$id&action=edit" : 'wrong context'; } );
+		foreach ( array( 'https://example.com/pricing/', 'http://example.com/pricing/', 'https://www.example.com/pricing/' ) as $url ) {
+			$this->assertSame( 'https://example.com/wp-admin/post.php?post=5&action=edit', PageUrl::edit_link( $url ), $url );
+		}
+		$this->assertSame( '', PageUrl::edit_link( 'https://example.com/category/news/' ) );
+		$this->assertSame( '', PageUrl::edit_link( 'https://other.example/pricing/' ), 'another site' );
+	}
+
+	public function test_no_edit_link_when_the_person_may_not_edit(): void {
+		$this->posts();
+		Monkey\Functions\when( 'get_edit_post_link' )->justReturn( null );
+		$this->assertSame( '', PageUrl::edit_link( 'https://example.com/pricing/' ) );
+	}
+
+	public function test_a_static_home_page_is_a_post_and_a_list_of_posts_is_not(): void {
+		$this->posts();
+		$options = array( 'show_on_front' => 'page', 'page_on_front' => '9' );
+		Monkey\Functions\when( 'get_option' )->alias( function ( $name ) use ( &$options ) { return $options[ $name ] ?? false; } );
+		$this->assertSame( 9, PageUrl::post_id( 'https://example.com/' ) );
+		$options['show_on_front'] = 'posts';
+		$this->assertSame( 0, PageUrl::post_id( 'https://example.com/' ) );
 	}
 }

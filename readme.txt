@@ -4,7 +4,7 @@ Tags: ai seo, ai search, chatgpt, geo, llms.txt
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.4.2
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,7 +15,7 @@ Scan your pages for AI search, see what keeps ChatGPT and Perplexity from citing
 People ask ChatGPT, Claude and Perplexity, and the answers cite web pages. [GenReady](https://genready.ai/) checks if your pages are ready to be one of them, and helps you fix what is not.
 
 1. **Scan.** Pick any public page. You get an AI readiness score in WordPress.
-2. **See what is wrong.** Each check says pass, warning or fail, and why.
+2. **See what is wrong.** Each check says pass, warning or fail, and why. Most content and crawlability problems also say how to fix them.
 3. **Fix it.** Change the content yourself, or let GenReady write the robots.txt, llms.txt and structured data (paid plan).
 
 No tool can promise a citation. GenReady shows the problems that make one less likely, and helps you fix them.
@@ -32,7 +32,7 @@ The scan loads your page from the internet, as an AI crawler does. It can find a
 = Free =
 
 * Without an account: 3 scans a day for each site.
-* With a free account: 25 scans a month, and your site and results are saved.
+* With a free account: 100 scans a month, and your site and results are saved.
 
 = Fixes with GenReady Pro and Agency =
 
@@ -41,6 +41,8 @@ Every fix has a preview, an Apply button and an Undo button. A fix changes nothi
 * **robots.txt**: rules for AI crawlers. GenReady refuses a change that alters access for any other crawler.
 * **llms.txt**: a summary of your site and your best pages for AI agents.
 * **JSON-LD**: the structured data that a post, a page or your home page misses. It never overwrites your theme or SEO plugin.
+
+With these plans you can scan your whole site once a week, on genready.ai. The "Site issues" tab then shows what the scan found, the worst problem first, with links to edit the pages.
 
 It works next to Yoast SEO, Rank Math and All in One SEO, and clears the common page caches after each change. Agencies connect all client sites to one account.
 
@@ -60,6 +62,7 @@ What it sends, and when:
 * **A scan**: the page address. GenReady then loads that page. Your browser loads the screenshot from GenReady, which receives your IP address.
 * **"Create my free account"**: the email address you enter, the keys of your earlier results and a one-time code. GenReady asks your site for that code at `/wp-json/genready/v1/proof/`. An account without a password is deleted after 30 days.
 * **"Connect to GenReady"**: your admin email address, only if you tick that box. With "Use an API key", the key.
+* **The "Site issues" tab**: when an administrator opens it, the plugin asks GenReady for the last site scan, with the key of your site. It sends no page content.
 * **Fix previews**: your current robots.txt or llms.txt. For llms.txt also your site title, tagline, and the titles, addresses and types of your public content. For JSON-LD the report ID and the title, author name and dates of the page, or your site title.
 * **"Check the live file"**: the path and a hash of the file.
 * **Disconnect or delete**: a request to end the connection.
@@ -124,14 +127,17 @@ On [GitHub](https://github.com/genready/genready-wordpress-plugin). It includes 
 
 1. The AI readiness score of a page, with its Content, Crawlability and Agents results.
 2. Each check, failures first, with the reason.
-3. The robots.txt fix: preview the change, then click Apply.
-4. Start without an account: enter any public page on your site.
-5. The "AI bots" tab: which AI bots visited your site.
-6. The "AI bots" tab: which AI bot your site refuses, and how to fix it.
+3. The "Site issues" tab: the problems of your whole site, the worst first (paid plans).
+4. The robots.txt fix: preview the change, then click Apply.
+5. Start without an account: enter any public page on your site.
+6. The "AI bots" tab: which AI bots visited your site.
+7. The "AI bots" tab: which AI bot your site refuses, and how to fix it.
 
 == Changelog ==
 
-= 1.4.2 =
-* New name and shorter description. The features do not change.
+= 1.5.0 =
+* Most content and crawlability problems now say how to fix them.
+* New "Site issues" tab: the problems of your whole site, the worst first, with links to edit the pages. It needs a site scan, which is part of the paid plans.
+* The plugin now shows the right number of scans of a free account: 100 a month.
 
 Older versions: [changelog.txt](https://plugins.svn.wordpress.org/genready/trunk/changelog.txt).

@@ -28,7 +28,7 @@ class PluginTest extends TestCase {
 		Monkey\Functions\when( 'add_action' )->justReturn( true );
 		Monkey\Functions\when( 'add_filter' )->justReturn( true );
 		\GenReady\Plugin::instance()->boot();
-		$this->assertSame( '1.4.2', GENREADY_VERSION );
+		$this->assertSame( '1.5.0', GENREADY_VERSION );
 		$this->assertSame( 'https://genready.ai', GENREADY_API_BASE );
 	}
 
@@ -79,7 +79,7 @@ class PluginTest extends TestCase {
 		Monkey\Functions\expect( 'get_option' )->never();
 		Monkey\Functions\expect( 'wp_remote_request' )->never();
 		Monkey\Functions\when( 'add_filter' )->justReturn( true );
-		Monkey\Actions\expectAdded( 'rest_api_init' )->times( 4 );
+		Monkey\Actions\expectAdded( 'rest_api_init' )->times( 5 );
 		Monkey\Actions\expectAdded( 'admin_menu' )->once();
 		Monkey\Actions\expectAdded( 'admin_enqueue_scripts' )->once();
 		Monkey\Actions\expectAdded( 'admin_notices' )->once();

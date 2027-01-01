@@ -7,6 +7,7 @@
 
 namespace GenReady\Onboarding;
 
+use GenReady\Admin\Page;
 use GenReady\Api\ApiError;
 use GenReady\Api\Client;
 use GenReady\Connection\TokenStore;
@@ -255,12 +256,14 @@ final class AnonymousScans {
 		$now = null === $now ? time() : $now;
 		$end = $now + $seconds;
 		if ( $seconds <= 0 || wp_date( 'Y-m-d', $end ) !== wp_date( 'Y-m-d', $now ) ) {
-			return __( "You used today's free scans. Create a free account for 25 scans a month.", 'genready' );
+			/* translators: %d: number of scans a month. */
+			return sprintf( __( "You used today's free scans. Create a free account for %d scans a month.", 'genready' ), Page::FREE_SCANS );
 		}
 		return sprintf(
-			/* translators: %s: time of day of the next possible scan, in the site's time format. */
-			__( 'Free scans start again at %s. Create a free account for 25 scans a month.', 'genready' ),
-			wp_date( (string) get_option( 'time_format' ), $end )
+			/* translators: 1: time of day of the next possible scan, in the site's time format, 2: number of scans a month. */
+			__( 'Free scans start again at %1$s. Create a free account for %2$d scans a month.', 'genready' ),
+			wp_date( (string) get_option( 'time_format' ), $end ),
+			Page::FREE_SCANS
 		);
 	}
 

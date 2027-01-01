@@ -2,10 +2,12 @@
 namespace GenReady\Tests\Unit;
 
 use Brain\Monkey;
+use GenReady\Admin\Issues;
 use GenReady\Admin\Page;
 use GenReady\Admin\Reports;
 use PHPUnit\Framework\TestCase;
 
+require_once dirname( __DIR__ ) . '/fixtures/fix-plan.php';
 require_once dirname( __DIR__ ) . '/fixtures/rest-doubles.php';
 
 class ViewsTest extends TestCase {
@@ -37,6 +39,7 @@ class ViewsTest extends TestCase {
 			}
 		);
 		Monkey\Functions\when( 'get_option' )->justReturn( 'Y-m-d' );
+		Monkey\Functions\when( 'number_format_i18n' )->alias( 'number_format' );
 		Monkey\Functions\when( 'checked' )->alias( function ( $a, $b = true, $echo = true ) { $out = $a === $b ? ' checked="checked"' : ''; if ( $echo ) { echo $out; } return $out; } );
 		Monkey\Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
 		Monkey\Functions\when( 'wp_strip_all_tags' )->alias( 'strip_tags' );
@@ -74,6 +77,75 @@ class ViewsTest extends TestCase {
 		$this->assertStringContainsString( '#genready-jsonld', $html );
 		$this->assertStringContainsString( '#genready-llms', $html );
 		$this->assertStringContainsString( 'https://genready.ai/report/11111111-2222-3333-4444-555555555555', $html );
+	}
+
+	private function overview( array $report ): string {
+		return Page::view( 'overview', array( 'connected' => true, 'state' => array( 'state' => 'complete', 'report' => $report ) ) );
+	}
+
+	public function test_a_problem_says_how_to_fix_it(): void {
+		$fixture                           = report_fixture();
+		$fixture['fixChecklist'][0]['fix'] = "Add one <h1>.\nThen scan again.";
+		$html                              = $this->overview( Reports::summarize( $fixture ) );
+		$this->assert_safe( $html );
+		$this->assertSame( 1, substr_count( $html, '<details class="genready-how">' ), 'one line, for the one problem with a fix text' );
+		$this->assertStringContainsString( '<summary>How to fix</summary>', $html );
+		$this->assertStringContainsString( "Add one &lt;h1&gt;.\nThen scan again.", $html );
+	}
+
+	public function test_a_passed_check_and_a_check_without_a_fix_text_have_no_line(): void {
+		$fixture                 = report_fixture();
+		$fixture['fixChecklist'] = array(
+			array( 'metric' => 'Facts & Details', 'problem' => 'P', 'fix' => 'F' ), // This check passes.
+			array( 'metric' => 'Schema Markup', 'problem' => 'P', 'fix' => '' ),
+		);
+		$this->assertStringNotContainsString( 'genready-how', $this->overview( Reports::summarize( $fixture ) ) );
+	}
+
+	public function test_the_fix_text_belongs_to_the_shown_problem_and_has_a_limit(): void {
+		$fixture                 = report_fixture();
+		$fixture['fixChecklist'] = array(
+			array( 'metric' => 'Schema Markup', 'problem' => 'First', 'fix' => str_repeat( 'a', 1200 ) ),
+			array( 'metric' => 'Schema Markup', 'problem' => 'Second', 'fix' => 'Second fix' ),
+		);
+		$checks = array_column( Reports::summarize( $fixture )['sections']['content'], null, 'name' );
+		$this->assertSame( 'First', $checks['Schema Markup']['reason'] );
+		$this->assertSame( str_repeat( 'a', 1000 ), $checks['Schema Markup']['how'] );
+	}
+
+	/** server/config/metricRegistry.ts names these checks differently from shared/fixChecklist.ts. */
+	public function test_a_check_finds_its_fix_when_the_checklist_has_another_name(): void {
+		$fixture                      = report_fixture();
+		$fixture['scores']['details'] = array(
+			'https'              => array( 'name' => 'HTTPS Security', 'verdict' => 'fail', 'description' => 'D' ),
+			'ai_meta_directives' => array( 'name' => 'Meta Tags', 'verdict' => 'fail', 'description' => 'D' ),
+			'paywall'            => array( 'name' => 'Paywall Block', 'verdict' => 'fail', 'description' => 'D' ),
+			'xml_sitemap'        => array( 'name' => 'Site Map', 'verdict' => 'fail', 'description' => 'D' ),
+		);
+		$fixture['fixChecklist']      = array();
+		foreach ( array( 'HTTPS', 'Meta Tag Restrictions', 'Paywall', 'Site Map' ) as $metric ) {
+			$fixture['fixChecklist'][] = array( 'metric' => $metric, 'problem' => "Problem of $metric", 'fix' => "Fix of $metric" );
+		}
+		$checks = Reports::summarize( $fixture )['sections']['crawlability'];
+		$this->assertSame( array( 'HTTPS Security', 'Meta Tags', 'Paywall Block', 'Site Map' ), array_column( $checks, 'name' ) );
+		$this->assertSame( array( 'Fix of HTTPS', 'Fix of Meta Tag Restrictions', 'Fix of Paywall', 'Fix of Site Map' ), array_column( $checks, 'how' ) );
+		$this->assertSame( 'Problem of HTTPS', $checks[0]['reason'] );
+	}
+
+	public function test_a_fix_text_of_the_wrong_type_gives_no_line(): void {
+		$this->assertSame( array( '', '', 'A' ), array( Reports::how( null ), Reports::how( array( 'x' ) ), Reports::how( " A\n" ) ) );
+	}
+
+	public function test_a_report_that_an_older_version_cached_still_shows(): void {
+		$report = Reports::summarize( report_fixture() );
+		foreach ( $report['sections'] as $name => $checks ) {
+			foreach ( array_keys( $checks ) as $i ) {
+				unset( $report['sections'][ $name ][ $i ]['how'] );
+			}
+		}
+		$html = $this->overview( $report );
+		$this->assertStringContainsString( 'genready-check__reason', $html );
+		$this->assertStringNotContainsString( 'genready-how', $html );
 	}
 
 	public function test_overview_drops_a_screenshot_url_that_is_not_http(): void {
@@ -315,9 +387,9 @@ class ViewsTest extends TestCase {
 
 	public function test_the_connect_texts_name_the_scans_of_a_free_account(): void {
 		$html = Page::view( 'connection', array( 'connected' => false, 'account' => null, 'tag_on' => false ) );
-		$this->assertStringContainsString( 'A free GenReady account includes 25 scans a month for any page on this site.', $html );
+		$this->assertStringContainsString( 'A free GenReady account includes 100 scans a month for any page on this site.', $html );
 		$html = Page::view( 'banner', array( 'email' => '' ) );
-		$this->assertStringContainsString( 'A free account includes 25 scans a month for any page on this site.', $html );
+		$this->assertStringContainsString( 'A free account includes 100 scans a month for any page on this site.', $html );
 	}
 
 	public function test_fixes_view_hides_the_file_action_when_the_site_may_not_write(): void {
@@ -455,5 +527,82 @@ class ViewsTest extends TestCase {
 		$this->assert_safe( $html );
 		$this->assertStringContainsString( 'list="genready-pages"', $html );
 		$this->assertStringContainsString( 'novalidate', $html );
+	}
+
+	private function issues_view( array $data ): string {
+		$html = Page::view( 'issues', array( 'data' => $data + array( 'domain_id' => 'd1' ) ) );
+		$this->assert_safe( $html );
+		$this->assertStringContainsString( 'id="genready-issues"', $html );
+		return $html;
+	}
+
+	private function issues_list( array $extra = array() ): string {
+		return $this->issues_view( array( 'state' => 'list', 'list' => Issues::summarize( fix_plan_fixture( $extra ) ) ) );
+	}
+
+	public function test_the_site_issues_are_safe_and_complete(): void {
+		$html = $this->issues_list();
+		$text = preg_replace( '/\s+/', ' ', strip_tags( $html ) );
+		foreach ( array( 'Site scan of 2026-12-28.', '42 pages scanned.', 'GenReady could not scan 1 page.', 'Critical', 'High', 'Medium', 'About 12 pages', '3 pages', 'Whole site', 'Use one &lt;h1&gt;', 'Start a new site scan on genready.ai' ) as $part ) {
+			$this->assertStringContainsString( $part, $text );
+		}
+		$this->assertSame( 3, substr_count( $html, '<summary>How to fix</summary>' ) );
+		$this->assertStringContainsString( 'href="https://example.com/wp-admin/options-general.php?page=genready#genready-robots"', $html );
+		$this->assertStringContainsString( 'href="https://example.com/wp-admin/options-general.php?page=genready#genready-llms"', $html );
+		$this->assertStringContainsString( 'href="https://genready.ai/dashboard/domains/d1"', $html );
+		$this->assertStringContainsString( 'data-genready-issues="refresh"', $html );
+		$this->assertStringNotContainsString( 'genready-gap', $html, 'no warning' );
+		// The blocked bots have a number but no addresses, and llms.txt is about the whole site.
+		$this->assertSame( 1, substr_count( $html, 'data-genready-issue=' ) );
+		$this->assertStringContainsString( 'data-genready-issue="issue-heading-structure"', $html );
+	}
+
+	public function test_an_empty_site_scan_says_what_it_could_not_check(): void {
+		$html = $this->issues_list( array( 'actions' => array(), 'analyzedAt' => null ) );
+		$this->assertStringContainsString( 'The last site scan found no problems.', $html );
+		$this->assertStringNotContainsString( 'Site scan of', $html, 'no date' );
+		$this->assertStringNotContainsString( 'robots.txt', $html );
+		$html = $this->issues_list( array( 'actions' => array(), 'accessUnverified' => true ) );
+		$this->assertStringContainsString( 'The last site scan found no problems.', $html );
+		$this->assertStringContainsString( 'GenReady could not check if your robots.txt lets AI bots in.', $html );
+	}
+
+	public function test_a_blocked_newest_site_scan_shows_the_one_before_it(): void {
+		$html = $this->issues_list( array( 'blockedRun' => array( 'error' => 'This site does not allow us. ' . self::XSS ) ) );
+		$this->assertStringContainsString( 'The newest site scan did not work, so you see the one before it.', $html );
+		$this->assertStringContainsString( 'This site does not allow us.', $html );
+		$this->assertStringContainsString( 'Heading Structure', $html );
+	}
+
+	/** @dataProvider issue_states */
+	public function test_each_state_without_a_list_has_its_text_and_link( array $data, string $text, string $link, string $href ): void {
+		$html = $this->issues_view( $data );
+		$this->assertStringContainsString( $text, $html );
+		$this->assertMatchesRegularExpression( '#<a class="button[^"]*" href="' . preg_quote( $href, '#' ) . '"[^>]*>' . preg_quote( $link, '#' ) . '</a>#', $html );
+		$this->assertStringNotContainsString( 'data-genready-issues="refresh"', $html );
+	}
+
+	public static function issue_states(): array {
+		$site = 'https://genready.ai/dashboard/domains/d1';
+		$page = 'https://example.com/wp-admin/options-general.php?page=genready';
+		return array(
+			'disconnected' => array( array( 'state' => 'disconnected' ), 'Site scans are part of the paid plans. Connect your GenReady account to see the results here.', 'Go to the Overview', $page ),
+			'upgrade'      => array( array( 'state' => 'upgrade' ), 'It is part of the paid plans.', 'See the plans', 'https://genready.ai/pricing' ),
+			'none'         => array( array( 'state' => 'none' ), 'No site scan yet. Start one on genready.ai, and its results show here.', 'Start a site scan on genready.ai', $site ),
+			'waiting'      => array( array( 'state' => 'waiting' ), 'The site scan waits for you. Choose the pages to scan on genready.ai.', 'Choose the pages on genready.ai', $site ),
+			'paused'       => array( array( 'state' => 'paused' ), 'The site scan is paused. Continue it on genready.ai.', 'Open this site on genready.ai', $site ),
+			'running'      => array( array( 'state' => 'running' ), 'The site scan is not finished yet.', 'Open this site on genready.ai', $site ),
+			'failed'       => array( array( 'state' => 'failed' ), 'The last site scan did not finish.', 'Start a site scan on genready.ai', $site ),
+			'refused'      => array( array( 'state' => 'refused', 'message' => 'Not allowed ' . self::XSS ), 'Not allowed &lt;script&gt;', 'Open this site on genready.ai', $site ),
+			'error'        => array( array( 'state' => 'error', 'message' => 'GenReady did not answer. Try again.' ), 'GenReady did not answer. Try again.', 'Try again', $page . '&amp;tab=issues' ),
+		);
+	}
+
+	public function test_the_count_says_when_it_is_an_estimate(): void {
+		$issue = array( 'count' => 1, 'exact' => true );
+		$this->assertSame( '1 page', Issues::count_text( $issue ) );
+		$this->assertSame( 'About 1 page', Issues::count_text( array( 'exact' => false ) + $issue ) );
+		$this->assertSame( '1,200 pages', Issues::count_text( array( 'count' => 1200 ) + $issue ) );
+		$this->assertSame( 'Whole site', Issues::count_text( array( 'count' => 0 ) + $issue ) );
 	}
 }

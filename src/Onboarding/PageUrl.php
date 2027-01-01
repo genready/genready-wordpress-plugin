@@ -65,7 +65,9 @@ final class PageUrl {
 		$parts = wp_parse_url( $url );
 		$path  = is_array( $parts ) && isset( $parts['path'] ) && '' !== $parts['path'] ? $parts['path'] : '/';
 		$query = is_array( $parts ) && isset( $parts['query'] ) && '' !== $parts['query'] ? '?' . $parts['query'] : '';
-		return $path . $query;
+		$text  = rawurldecode( $path . $query );
+		// Show other alphabets as letters, but no broken text and no control characters.
+		return 1 === preg_match( '/\A[^\p{C}]+\z/u', $text ) ? $text : $path . $query;
 	}
 
 	/**
@@ -107,6 +109,32 @@ final class PageUrl {
 	public static function same_page( string $first, string $second ): bool {
 		$page = self::bare( $first );
 		return '' !== $page && self::bare( $second ) === $page;
+	}
+
+	/**
+	 * The post behind an address of this site, or 0: an archive, a list of posts, a deleted page or another site.
+	 *
+	 * @param string $url Page address.
+	 */
+	public static function post_id( string $url ): int {
+		if ( ! self::is_on_site( $url ) ) {
+			return 0;
+		}
+		$id = (int) url_to_postid( $url );
+		if ( $id > 0 || ! self::is_home( $url ) || 'page' !== get_option( 'show_on_front' ) ) {
+			return $id;
+		}
+		return (int) get_option( 'page_on_front' );
+	}
+
+	/**
+	 * The address that edits the post behind a page address, or '' when there is no post or this person may not edit it.
+	 *
+	 * @param string $url Page address.
+	 */
+	public static function edit_link( string $url ): string {
+		$id = self::post_id( $url );
+		return $id > 0 ? (string) get_edit_post_link( $id, 'raw' ) : '';
 	}
 
 	/**

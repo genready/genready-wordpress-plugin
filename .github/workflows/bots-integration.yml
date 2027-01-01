@@ -1,4 +1,4 @@
-# Tests of the check for refused bots (src/Bots/).
+# Tests of the check for refused bots (src/Bots/), and of the tab "Site issues" on a real WordPress.
 #
 # browser: the tab in WordPress Playground, with the specs in e2e/. No GenReady server, so the parts that need a
 #          connected site are left out (GENREADY_E2E_SERVER=0). e2e/run-all.sh runs them all.
@@ -13,9 +13,9 @@ on:
     branches-ignore: [main]
     paths: &paths
       - src/Bots/**
-      - src/Admin/Bots*
-      - src/Admin/views/bots*
-      - assets/bots.js
+      - src/Admin/**
+      - src/Onboarding/PageUrl.php
+      - assets/**
       - data/bot-lists.json
       - genready.php
       - uninstall.php
@@ -46,6 +46,8 @@ jobs:
         include:
           - { name: bots, blueprint: bots, spec: bots, php: '8.3', mount: /e2e-src/genready }
           - { name: 'bots, PHP 7.4', blueprint: bots, spec: bots, php: '7.4', mount: /e2e-src/genready }
+          - { name: issues, blueprint: issues, spec: issues, php: '8.3' }
+          - { name: 'issues, PHP 7.4', blueprint: issues, spec: issues, php: '7.4' }
           - { name: uninstall, blueprint: uninstall, spec: uninstall, php: '8.3', mount: /e2e-src/genready }
           - { name: no-frontend-tracking, blueprint: base, spec: no-frontend-tracking, php: '8.3' }
           - { name: multisite, blueprint: multisite, spec: multisite, php: '8.3', multisite: '1', url: 'http://127.0.0.1' }

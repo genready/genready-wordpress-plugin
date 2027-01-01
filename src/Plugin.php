@@ -9,6 +9,8 @@ namespace GenReady;
 
 use GenReady\Admin\BotsRest;
 use GenReady\Admin\FixCards;
+use GenReady\Admin\Issues;
+use GenReady\Admin\IssuesRest;
 use GenReady\Admin\Page;
 use GenReady\Admin\Reports;
 use GenReady\Admin\Rest;
@@ -156,7 +158,9 @@ final class Plugin {
 				( new BotsRest( Check::create(), EarlyFile::create(), new VisitStore() ) )->register();
 			}
 		);
-		( new Page( $this->store, $reports, $cards, $this->scans ) )->register();
+		$issues = new Issues( $this->store, $client, $reports );
+		add_action( 'rest_api_init', array( new IssuesRest( $issues ), 'register' ) );
+		( new Page( $this->store, $reports, $cards, $this->scans, $issues ) )->register();
 	}
 
 	/**
