@@ -119,7 +119,8 @@ test('a second scan says what changed, in the editor and on the Overview', async
 	await expect(panel.getByText(/points? (higher|lower)/)).toHaveCount(0);
 	await panel.getByRole('button', { name: 'Scan this page' }).click();
 	await expect(panel.getByRole('status')).toContainText('The scan is done.');
-	await expect(panel.getByText(/^13 points higher than .*\(72\)$/)).toBeVisible();
+	// The status line has the same text for a screen reader.
+	await expect(panel.locator('.genready-editor__moved')).toHaveText(/^13 points higher than .*\(72\)$/);
 	await panel.getByText('1 problem solved').click();
 	await expect(panel.locator('.genready-editor__progress').getByText('Heading Structure')).toBeVisible();
 	await page.screenshot({ path: 'test-results/editor-again.png' });
