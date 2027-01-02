@@ -138,7 +138,7 @@ class PanelTest extends RestTestCase {
 	}
 
 	public function test_the_first_data_shows_the_last_scan_without_a_call(): void {
-		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, 72, 1798452000, '', 4 );
+		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 4 ), 1798452000, '' );
 		$this->scans()->remember( self::OTHER_ID, self::PAGE, self::TOKEN );
 		$this->panel()->block_editor();
 		$data = $this->data();
@@ -154,9 +154,22 @@ class PanelTest extends RestTestCase {
 		$this->assertSame( array(), array_merge( $this->client->requests, $this->client->publics ) );
 	}
 
+	public function test_the_first_data_says_what_changed_without_a_call(): void {
+		$pages = new PageScans();
+		$pages->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 1, 'checks' => array( 'h' => 'fail' ), 'names' => array( 'h' => 'Heading Structure' ) ), 1798452000, '' );
+		$pages->remember( self::PAGE, self::OTHER_ID, array( 'score' => 85, 'problems' => 0, 'checks' => array( 'h' => 'pass' ), 'names' => array( 'h' => 'Heading Structure' ) ), 1798452060, '' );
+		$this->open( 5 );
+		$this->screen( 'post', true );
+		$this->panel()->block_editor();
+		$progress = $this->data()['last']['progress'];
+		$this->assertSame( '13 points higher than in the scan before (72)', $progress['text'] );
+		$this->assertSame( array( array( 'label' => '1 problem solved', 'names' => array( 'Heading Structure' ) ) ), $progress['lists'] );
+		$this->assertSame( array(), array_merge( $this->client->requests, $this->client->publics ) );
+	}
+
 	public function test_the_first_data_cannot_end_the_script(): void {
 		Monkey\Functions\when( 'wp_date' )->justReturn( '</script><script>alert(1)</script>' );
-		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, 72, 1000, '', 4 );
+		( new PageScans() )->remember( self::PAGE, self::REPORT_ID, array( 'score' => 72, 'problems' => 4 ), 1000, '' );
 		$this->panel()->block_editor();
 		$this->assertStringNotContainsString( '<', $this->inline );
 		$this->assertSame( '</script><script>alert(1)</script>', $this->data()['last']['when'] );

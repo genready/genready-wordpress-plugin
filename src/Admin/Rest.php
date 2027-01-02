@@ -209,6 +209,7 @@ final class Rest {
 		);
 		$this->route( '/verification-tag/remove', 'POST', 'remove_tag' );
 		$this->route( '/notice/dismiss', 'POST', 'dismiss_notice' );
+		$this->route( '/review/end', 'POST', 'end_review' );
 		$this->route( '/fixes/(?P<kind>robots|llms)/download', 'POST', 'download' );
 		$this->route(
 			'/fixes/(?P<kind>robots|llms|jsonld)/(?P<action>preview|apply|undo|live-check)',
@@ -405,6 +406,16 @@ final class Rest {
 	 */
 	public function dismiss_notice( $request ): array { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- REST callback signature.
 		update_user_meta( get_current_user_id(), self::NOTICE_DISMISSED, 1 );
+		return array( 'ok' => true );
+	}
+
+	/**
+	 * POST /review/end: the person answered the request for a review.
+	 *
+	 * @param \WP_REST_Request $request Request.
+	 */
+	public function end_review( $request ): array { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- REST callback signature.
+		ReviewRequest::end();
 		return array( 'ok' => true );
 	}
 

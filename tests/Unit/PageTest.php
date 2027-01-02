@@ -10,6 +10,7 @@ use GenReady\Admin\Reports;
 use GenReady\Api\ApiError;
 use GenReady\Compat\SeoPlugins;
 use GenReady\Connection\TokenStore;
+use GenReady\Editor\PageScans;
 use GenReady\Fixes\FixStore;
 use GenReady\Fixes\JsonLdFix;
 use GenReady\Fixes\LlmsTxtFix;
@@ -369,6 +370,77 @@ class PageTest extends TestCase {
 		$this->assertStringContainsString( '<span class="genready-pill genready-band--pass">85</span> <span class="genready-recent__band">Pass</span>', $html );
 		$this->assertStringContainsString( '<span class="genready-pill genready-band--fair">72</span> <span class="genready-recent__band">Fair</span>', $html, 'the open scan gets its score on this load' );
 		$this->assertStringContainsString( '<tr class="genready-recent__row is-current">', $html );
+	}
+
+	/** A scan of this page with 72 points, and a newer one with 85. */
+	private function two_scans( string $url, bool $connected ): void {
+		$list = array( array( 'id' => self::SCAN2, 'url' => $url, 'at' => 2000, 'score' => null ), array( 'id' => self::SCAN1, 'url' => $url, 'at' => 1000, 'score' => 72 ) );
+		if ( $connected ) {
+			$this->store->save( array( 'method' => 'api_key', 'api_key' => 'gr_live_abcdefghijklmnop', 'domain_id' => 'd1' ) );
+			$this->options['genready_settings']     = array( 'last_report_id' => self::SCAN2, 'last_report_url' => $url, 'reports_domain' => 'd1' );
+			$this->options[ RecentReports::OPTION ] = $list;
+		} else {
+			$this->scans()->remember( self::SCAN1, $url, self::TOKEN );
+			$this->scans()->remember( self::SCAN2, $url, self::TOKEN );
+			$this->scans()->set_score( self::SCAN1, 72 );
+		}
+		$answer                       = report_fixture( array( 'reportId' => self::SCAN2, 'url' => $url ) );
+		$answer['scores']['overall']  = 85;
+		$this->client->public_result  = $answer;
+		$this->client->request_result = $answer;
+	}
+
+	public static function connections(): array {
+		return array( 'with an account' => array( true ), 'without an account' => array( false ) );
+	}
+
+	/** @dataProvider connections */
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'connections' )]
+	public function test_the_overview_says_what_changed_since_the_scan_before( bool $connected ): void {
+		$this->posts[2] = 'https://example.com/sample-page/';
+		$this->two_scans( $this->posts[2], $connected );
+		$this->stub_views();
+		$checks = array( 'json_ld_schema' => 'pass', 'gone' => 'fail' );
+		$at     = $connected ? 1000 : $this->scans()->all()[1]['at'];
+		( new PageScans() )->remember( $this->posts[2], self::SCAN1, array( 'score' => 72, 'problems' => 1, 'checks' => $checks ), $at, $connected ? 'd1' : '' );
+		$html = $this->render();
+		$this->assertStringContainsString( '13 points higher than in the scan before (72)', $html );
+		$this->assertStringContainsString( '<summary>1 new problem</summary>', $html );
+		$this->assertStringNotContainsString( 'genready-review', $html, 'nothing is solved' );
+	}
+
+	public function test_a_clear_success_asks_for_a_review_until_the_third_visit(): void {
+		$this->stub_views();
+		$this->posts[2] = 'https://example.com/sample-page/';
+		$this->two_scans( $this->posts[2], true );
+		( new PageScans() )->remember( $this->posts[2], self::SCAN1, array( 'score' => 72, 'problems' => 1, 'checks' => array( 'entity_ratio' => 'fail' ) ), 1000, 'd1' );
+		$html = $this->render();
+		$this->assertStringContainsString( 'Your page improved. If GenReady helped, a short review helps other site owners find it.', $html );
+		$this->assertStringContainsString( 'href="https://wordpress.org/support/plugin/genready/reviews/#new-post"', $html );
+		$this->assertStringContainsString( 'genready-review', $this->render() );
+		$this->assertStringContainsString( 'genready-review', $this->render() );
+		$this->assertStringNotContainsString( 'genready-review', $this->render() );
+	}
+
+	public function test_a_home_page_without_a_post_compares_the_scores(): void {
+		$this->two_scans( 'https://example.com/', true );
+		$html = $this->render();
+		$this->assertStringContainsString( '13 points higher than in the scan before (72)', $html );
+		$this->assertStringNotContainsString( 'genready-progress__list', $html );
+	}
+
+	public function test_the_older_of_two_scans_has_no_comparison(): void {
+		$this->two_scans( 'https://example.com/', true );
+		$this->options[ RecentReports::OPTION ][0]['score'] = 85;
+		$this->client->request_result                       = report_fixture( array( 'reportId' => self::SCAN1, 'url' => 'https://example.com/' ) );
+		$this->assertStringNotContainsString( 'genready-progress', $this->render( array( 'scan' => self::SCAN1 ) ) );
+	}
+
+	// The query of an address counts for the comparison, but not for the notice "older scan".
+	public function test_an_older_scan_of_another_language_has_no_comparison(): void {
+		$this->two_scans( 'https://example.com/?lang=de', true );
+		array_unshift( $this->options[ RecentReports::OPTION ], array( 'id' => '33333333-3333-4333-8333-333333333333', 'url' => 'https://example.com/', 'at' => 3000, 'score' => 50 ) );
+		$this->assertStringNotContainsString( 'genready-progress', $this->render( array( 'scan' => self::SCAN2 ) ) );
 	}
 
 	public function test_the_recent_list_says_when_a_scan_has_no_score_yet(): void {

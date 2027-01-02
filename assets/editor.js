@@ -1,5 +1,6 @@
 /**
- * GenReady in the editor: the last score of the open page, a scan, its problems and how to fix them.
+ * GenReady in the editor: the last score of the open page, what changed since the scan before, a scan, its problems
+ * and how to fix them.
  *
  * The same content shows in the box of the classic editor and in the panel of the block editor
  * (editor-panel.js). The state is in this script and not in the page: the block editor removes the panel
@@ -45,7 +46,8 @@
 		problemsText: '', // What the list says instead of problems.
 		loading: false,
 		listOpen: false, // What was open when the editor removed the panel:
-		stepsOpen: [], // the list, and the "How to fix" of these problems (names).
+		stepsOpen: [], // the list, the "How to fix" of these problems (names),
+		changesOpen: [], // and the lists of solved and new problems (labels).
 		link: '',
 	};
 	var view = null; // The parts of the mounted panel.
@@ -92,6 +94,7 @@
 			score: make( 'p', 'genready-editor__score' ),
 			number: make( 'strong', 'genready-editor__number' ),
 			band: make( 'span' ),
+			progress: make( 'div', 'genready-editor__progress' ),
 			when: make( 'p', 'genready-editor__quiet' ),
 			none: make( 'p', null, __( 'GenReady has not scanned this page yet.', 'genready' ) ),
 			changed: make( 'p', 'genready-editor__note', __( 'You changed this page after the scan.', 'genready' ) ),
@@ -107,6 +110,7 @@
 			report: make( 'p' ),
 			drawnMessage: null,
 			drawnProblems: null,
+			drawnProgress: null,
 		};
 		parts.scan = makeButton( __( 'Scan this page', 'genready' ), scan );
 		parts.show = makeButton( __( 'Show the result', 'genready' ), showResult );
@@ -117,7 +121,7 @@
 		parts.list.append( parts.count, parts.problems );
 		parts.list.open = state.listOpen;
 		parts.list.addEventListener( 'toggle', loadProblems );
-		parts.root.append( parts.score, parts.when, parts.none, parts.changed, parts.waiting, parts.unsaved, parts.scan, parts.cost, parts.closed, parts.status, parts.list, parts.report );
+		parts.root.append( parts.score, parts.progress, parts.when, parts.none, parts.changed, parts.waiting, parts.unsaved, parts.scan, parts.cost, parts.closed, parts.status, parts.list, parts.report );
 		node.textContent = '';
 		node.appendChild( parts.root );
 		return parts;
@@ -153,6 +157,9 @@
 			line.appendChild( spinner );
 		}
 		line.append( message.text );
+		if ( message.more ) {
+			line.append( ' ', make( 'span', 'screen-reader-text', message.more ) ); // Others see it below the score.
+		}
 		view.status.appendChild( line );
 		if ( message.plans ) {
 			view.status.appendChild( make( 'p' ) ).appendChild( makeLink( __( 'See plans', 'genready' ), PRICING_URL ) );
@@ -160,6 +167,40 @@
 		if ( message.account ) {
 			view.status.appendChild( make( 'p' ) ).appendChild( makeLink( __( 'Create a free account', 'genready' ), data.account ) );
 		}
+	}
+
+	/** What changed since the scan before. The texts are from Progress.php. */
+	function drawProgress( progress ) {
+		var drawn = JSON.stringify( progress );
+		if ( view.drawnProgress === drawn ) {
+			return; // An open list stays open, also when the problems of the same scan load.
+		}
+		var focused = view.progress.contains( document.activeElement );
+		view.drawnProgress = drawn;
+		view.progress.textContent = '';
+		if ( progress ) {
+			fillProgress( progress );
+		}
+		if ( focused ) {
+			( view.progress.querySelector( 'summary' ) || view.scan ).focus(); // The line under the focus went away.
+		}
+	}
+
+	function fillProgress( progress ) {
+		view.progress.appendChild( make( 'p', 'genready-editor__moved genready-editor__moved--' + progress.tone, progress.text ) );
+		if ( progress.note ) {
+			view.progress.appendChild( make( 'p', 'genready-editor__quiet', progress.note ) );
+		}
+		progress.lists.forEach( function ( list ) {
+			var part = make( 'details' );
+			var names = make( 'ul' );
+			list.names.forEach( function ( name ) {
+				names.appendChild( make( 'li', null, name ) );
+			} );
+			part.append( make( 'summary', null, list.label ), names );
+			part.open = state.changesOpen.indexOf( list.label ) !== -1;
+			view.progress.appendChild( part );
+		} );
 	}
 
 	function problemItem( problem ) {
@@ -203,7 +244,10 @@
 		}
 		var last = state.last;
 		var waiting = state.busy ? null : state.waiting;
+		var progress = ( last && last.progress ) || null;
 		view.score.hidden = view.when.hidden = view.list.hidden = ! last;
+		view.progress.hidden = ! progress;
+		drawProgress( progress );
 		view.none.hidden = !! last || !! waiting;
 		view.changed.hidden = ! last || ! last.at || state.modified <= last.at;
 		if ( last ) {
@@ -285,8 +329,9 @@
 	function poll( id, started ) {
 		readReport( id ).then( function ( answer ) {
 			if ( answer.state === 'complete' ) {
+				state.changesOpen = []; // The lists of a new scan start closed.
 				set( keep( id, answer ) );
-				stop( { text: __( 'The scan is done.', 'genready' ), tone: 'success' } );
+				stop( { text: __( 'The scan is done.', 'genready' ), tone: 'success', more: answer.last.progress ? answer.last.progress.text : '' } );
 			} else if ( answer.state !== 'pending' ) {
 				stop( { text: answer.message, tone: 'error' } );
 			} else if ( Date.now() - started >= POLL_LIMIT_MS ) {
@@ -354,6 +399,9 @@
 				state.listOpen = view.list.open;
 				state.stepsOpen = Array.from( view.problems.querySelectorAll( 'details[open]' ), function ( how ) {
 					return how.genreadyName;
+				} );
+				state.changesOpen = Array.from( view.progress.querySelectorAll( 'details[open] > summary' ), function ( label ) {
+					return label.textContent;
 				} );
 				view = null;
 				node.textContent = '';

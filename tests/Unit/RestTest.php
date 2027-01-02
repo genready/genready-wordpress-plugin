@@ -294,8 +294,10 @@ class RestTest extends RestTestCase {
 		$this->client->request_result           = report_fixture();
 		$report                                 = $this->rest()->report( new FakeRequest() )['report'];
 		$this->assertGreaterThan( 1000, $report['scanned_at'] );
+		$result = PageScans::result( $report );
+		$this->assertNotSame( array(), $result['checks'] );
 		$this->assertSame(
-			array( 'post' => 5, 'id' => self::REPORT_ID, 'score' => 72, 'problems' => count( PageScans::problems( $report ) ), 'at' => 1000, 'domain' => 'd1' ),
+			array( 'post' => 5, 'id' => self::REPORT_ID, 'score' => 72, 'problems' => count( PageScans::problems( $report ) ), 'at' => 1000, 'domain' => 'd1', 'checks' => $result['checks'], 'before' => null ),
 			$this->post_meta[5][ PageScans::META ]
 		);
 	}
@@ -807,6 +809,11 @@ class RestTest extends RestTestCase {
 		$this->assertSame( array( 'ok' => true ), $this->rest()->remove_tag( new FakeRequest() ) );
 		$this->assertArrayNotHasKey( 'genready_meta', $this->options );
 		$this->assertSame( array( 'https://example.com/' ), $this->caches->calls );
+	}
+
+	public function test_an_answer_ends_the_request_for_a_review(): void {
+		$this->assertSame( array( 'ok' => true ), $this->rest()->end_review( new FakeRequest() ) );
+		$this->assertTrue( $this->options['genready_review']['ended'] );
 	}
 
 	public function test_dismiss_notice_stores_user_meta(): void {

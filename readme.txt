@@ -4,7 +4,7 @@ Tags: ai seo, ai search, aeo, generative engine optimization, llms.txt
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,7 +29,7 @@ You may know this work as generative engine optimization (GEO), answer engine op
 * **Agents**: the standards that AI agents use.
 * **How AI sees this page**: a screenshot next to the text AI crawlers read.
 
-You can also scan from the editor. The GenReady panel scans the public version of the page you edit, and shows its score, its problems and how to fix them.
+You can also scan from the editor. The GenReady panel scans the public version of the page you edit, and shows its score, its problems and how to fix them. Scan a page again after a fix, and you see what changed: the score before, the solved problems and any new ones.
 
 The scan loads your page from the internet, as an AI crawler does. It can find a firewall that blocks AI crawlers, which a check inside WordPress can miss.
 
@@ -144,9 +144,8 @@ On [GitHub](https://github.com/genready/genready-wordpress-plugin). It includes 
 
 == Changelog ==
 
-= 1.6.0 =
-* Scan from the editor: the new GenReady panel shows the score of the open page, its problems and how to fix them. It works in the block editor and the classic editor.
-* The newest score of a page stays with the page, also when the scan is no longer in the list of recent scans.
-* The "Site issues" tab shows the address of a page such as `/?lang=de`, and no longer calls it "Home page".
+= 1.7.0 =
+* After a second scan of a page, you see how the score changed, which problems are solved and which are new. In the editor and on the Overview.
+* After a page improved, the GenReady page can ask you for a review. One click ends it for good.
 
 Older versions: [changelog.txt](https://plugins.svn.wordpress.org/genready/trunk/changelog.txt).

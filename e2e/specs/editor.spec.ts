@@ -112,6 +112,36 @@ test('an update after the scan shows the sentence', async ({ page }) => {
 	await expect(panel.getByText('Your unsaved changes are not in it.')).toBeHidden();
 });
 
+test('a second scan says what changed, in the editor and on the Overview', async ({ page }) => {
+	const tools = await helper(page);
+	await openEditor(page, tools, 'pricing');
+	const panel = await openPanel(page);
+	await expect(panel.getByText(/points? (higher|lower)/)).toHaveCount(0);
+	await panel.getByRole('button', { name: 'Scan this page' }).click();
+	await expect(panel.getByRole('status')).toContainText('The scan is done.');
+	// The status line has the same text for a screen reader.
+	await expect(panel.locator('.genready-editor__moved')).toHaveText(/^13 points higher than .*\(72\)$/);
+	await panel.getByText('1 problem solved').click();
+	await expect(panel.locator('.genready-editor__progress').getByText('Heading Structure')).toBeVisible();
+	await page.screenshot({ path: 'test-results/editor-again.png' });
+
+	await tools.resetHttpLog();
+	await page.reload();
+	await expect((await openPanel(page)).getByText(/^13 points higher/)).toBeVisible();
+	expect(await sent(tools)).toEqual([]);
+
+	await openGenReady(page);
+	await expect(page.locator('.genready-progress')).toContainText('13 points higher');
+	await page.screenshot({ path: 'test-results/overview-again.png', fullPage: true });
+	const ended = page.waitForResponse((response) => response.url().includes('review/end') || response.url().includes('review%2Fend'));
+	await page.getByRole('button', { name: 'No, thanks' }).click();
+	await expect(page.locator('.genready-review')).toBeHidden();
+	expect((await ended).status()).toBe(200);
+	await openGenReady(page); // The second of the three visits.
+	await expect(page.locator('.genready-progress')).toBeVisible();
+	await expect(page.locator('.genready-review')).toHaveCount(0);
+});
+
 test('a draft has no scan, and the button goes on when the page is public', async ({ page }) => {
 	await openEditor(page, await helper(page), 'ideas');
 	const panel = await openPanel(page);

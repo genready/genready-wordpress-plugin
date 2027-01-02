@@ -121,8 +121,18 @@ final class PageUrl {
 	 */
 	public static function is_address_of( string $url, int $post_id ): bool {
 		$link = get_permalink( $post_id );
-		return is_string( $link ) && self::same_page( $url, $link )
-			&& (string) wp_parse_url( $url, PHP_URL_QUERY ) === (string) wp_parse_url( $link, PHP_URL_QUERY );
+		return is_string( $link ) && self::same_address( $url, $link );
+	}
+
+	/**
+	 * Tell whether two addresses name the same page with the same query.
+	 *
+	 * @param string $first  Page address.
+	 * @param string $second Page address.
+	 */
+	public static function same_address( string $first, string $second ): bool {
+		return self::same_page( $first, $second )
+			&& (string) wp_parse_url( $first, PHP_URL_QUERY ) === (string) wp_parse_url( $second, PHP_URL_QUERY );
 	}
 
 	/**
@@ -135,10 +145,15 @@ final class PageUrl {
 			return 0;
 		}
 		$id = (int) url_to_postid( $url );
-		if ( $id > 0 || ! self::is_home( $url ) || 'page' !== get_option( 'show_on_front' ) ) {
+		if ( $id > 0 || 'page' !== get_option( 'show_on_front' ) ) {
 			return $id;
 		}
-		return (int) get_option( 'page_on_front' );
+		if ( self::is_home( $url ) ) {
+			return (int) get_option( 'page_on_front' );
+		}
+		// WordPress finds no post for the page that shows the blog posts.
+		$blog = (int) get_option( 'page_for_posts' );
+		return $blog > 0 && self::same_page( $url, (string) get_permalink( $blog ) ) ? $blog : 0;
 	}
 
 	/**

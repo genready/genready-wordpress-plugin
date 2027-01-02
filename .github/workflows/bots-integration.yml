@@ -79,7 +79,7 @@ jobs:
         if: matrix.name == 'editor'
         with:
           name: editor-picture
-          path: e2e/test-results/editor.png
+          path: e2e/test-results/*.png
           retention-days: 1
       - name: The end of the Playground log
         if: failure()

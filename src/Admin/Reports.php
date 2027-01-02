@@ -354,7 +354,7 @@ class Reports {
 		$connection = $this->store->load();
 		$domain     = is_array( $connection ) ? (string) ( $connection['domain_id'] ?? '' ) : '';
 		$at         = $entry['at'] > 0 ? $entry['at'] : (int) ( $report['scanned_at'] ?? 0 );
-		$this->pages->remember( $entry['url'], $id, (int) $report['overall'], $at, $domain, count( PageScans::problems( $report ) ) );
+		$this->pages->remember( $entry['url'], $id, PageScans::result( $report ), $at, $domain );
 	}
 
 	/**
@@ -536,7 +536,7 @@ class Reports {
 	 * @param array $data The `data` of a complete report.
 	 * @return array id, url, scanned_at (Unix time or 0), overall, content, crawlability, band,
 	 *               agents (array( 'detected', 'bonus' ) or null), sections (content, crawlability,
-	 *               agents: lists of array( 'name', 'verdict', 'reason', 'how', 'fix' )), ai_view
+	 *               agents: lists of array( 'name', 'verdict', 'reason', 'how', 'fix', 'key' )), ai_view
 	 *               (markdown, truncated, screenshot, gap) and report_link.
 	 */
 	public static function summarize( array $data ): array {
@@ -639,7 +639,8 @@ class Reports {
 			if ( 'content' !== $category && 'crawlability' !== $category ) {
 				$category = in_array( $key, self::CRAWLABILITY_KEYS, true ) ? 'crawlability' : 'content';
 			}
-			$sections[ $category ][] = self::check( $name, $verdict, $reason, $key, self::how( $problem['fix'] ?? '' ) );
+			$check                   = self::check( $name, $verdict, $reason, $key, self::how( $problem['fix'] ?? '' ) );
+			$sections[ $category ][] = self::is_unknown( $key, $detail, $verdict ) ? $check + array( 'unknown' => true ) : $check;
 		}
 		$standards = is_array( $scores['agentReadiness']['standards'] ?? null ) ? $scores['agentReadiness']['standards'] : array();
 		foreach ( $standards as $key => $standard ) {
@@ -649,14 +650,30 @@ class Reports {
 			$status = $standard['status'] ?? '';
 			// A standard adds bonus points, so a missing one is a warning, not a failure.
 			$verdict              = 'detected' === $status ? 'pass' : 'warn';
-			$sections['agents'][] = self::check(
+			$check                = self::check(
 				is_string( $standard['name'] ?? null ) ? $standard['name'] : (string) $key,
 				$verdict,
 				is_string( $standard['message'] ?? null ) ? $standard['message'] : '',
 				(string) $key
 			);
+			$sections['agents'][] = 'unknown' === $status ? $check + array( 'unknown' => true ) : $check;
 		}
 		return array_map( array( self::class, 'by_verdict' ), $sections );
+	}
+
+	/**
+	 * Whether GenReady could not do a check, for example because a file did not answer in time. The report
+	 * shows it as a warning, but it says nothing about the page, so PageScans does not compare it.
+	 *
+	 * @param string $key     Key of the check.
+	 * @param array  $detail  The check in the report.
+	 * @param string $verdict Verdict from verdict().
+	 */
+	private static function is_unknown( string $key, array $detail, string $verdict ): bool {
+		return true === ( $detail['accessUnverified'] ?? null )
+			|| ( 'ttfb' === $key && 0 === ( $detail['ms'] ?? null ) )
+			// A sitemap is a warning when it did not answer.
+			|| ( 'xml_sitemap' === $key && 'warn' === $verdict );
 	}
 
 	/**
@@ -702,6 +719,7 @@ class Reports {
 			'reason'  => Text::cap( (string) preg_replace( '/\s+/u', ' ', $reason ), self::MAX_REASON ),
 			'how'     => 'pass' === $verdict ? '' : $how,
 			'fix'     => 'pass' !== $verdict && isset( self::FIX_FOR[ $key ] ) ? self::FIX_FOR[ $key ] : null,
+			'key'     => $key,
 		);
 	}
 
